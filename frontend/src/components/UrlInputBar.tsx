@@ -19,8 +19,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { AvailableTrack } from "@/types/transcript";
-import { parseTrackKey, trackKey } from "@/lib/format";
+import type { AvailableTrack, SourceType } from "@/types/transcript";
+import {
+  parseTrackKey,
+  resolveTrackSourceType,
+  trackKey,
+} from "@/lib/format";
 
 interface UrlInputBarProps {
   url: string;
@@ -29,7 +33,11 @@ interface UrlInputBarProps {
   isLoading: boolean;
   availableTracks: AvailableTrack[];
   activeTrackKey: string | null;
-  onTrackChange: (track: { code: string; is_generated: boolean }) => void;
+  onTrackChange: (track: {
+    code: string;
+    is_generated: boolean;
+    source_type: SourceType;
+  }) => void;
   compact?: boolean;
 }
 
@@ -146,27 +154,39 @@ export function UrlInputBar({
               <Languages className="size-3.5 shrink-0 text-muted-foreground" />
               <SelectValue placeholder="Subtitle track">
                 {selectedTrack ? (
-                  <span className="flex items-center gap-1.5 truncate">
-                    <span className="truncate">{selectedTrack.name}</span>
-                    <Badge
-                      variant="outline"
-                      className={
-                        selectedTrack.is_generated
-                          ? "h-4 border-amber-500/30 bg-amber-500/10 px-1.5 text-[10px] text-amber-700 dark:text-amber-300"
-                          : "h-4 border-emerald-500/30 bg-emerald-500/10 px-1.5 text-[10px] text-emerald-700 dark:text-emerald-300"
-                      }
-                    >
-                      {selectedTrack.is_generated ? "Auto" : "Manual"}
-                    </Badge>
-                  </span>
+                  (() => {
+                    const st = resolveTrackSourceType(selectedTrack);
+                    return (
+                      <span className="flex items-center gap-1.5 truncate">
+                        <span className="truncate">{selectedTrack.name}</span>
+                        <Badge
+                          variant="outline"
+                          className={
+                            st === "whisper_ai"
+                              ? "h-4 border-violet-500/35 bg-violet-500/10 px-1.5 text-[10px] text-violet-700 dark:text-violet-300"
+                              : st === "auto_generated"
+                                ? "h-4 border-amber-500/30 bg-amber-500/10 px-1.5 text-[10px] text-amber-700 dark:text-amber-300"
+                                : "h-4 border-emerald-500/30 bg-emerald-500/10 px-1.5 text-[10px] text-emerald-700 dark:text-emerald-300"
+                          }
+                        >
+                          {st === "whisper_ai"
+                            ? "AI"
+                            : st === "auto_generated"
+                              ? "Auto"
+                              : "Manual"}
+                        </Badge>
+                      </span>
+                    );
+                  })()
                 ) : (
                   "Select track"
                 )}
               </SelectValue>
             </SelectTrigger>
-            <SelectContent align="end" className="min-w-[250px]">
+            <SelectContent align="end" className="min-w-[260px]">
               {availableTracks.map((track) => {
                 const key = trackKey(track);
+                const st = resolveTrackSourceType(track);
                 return (
                   <SelectItem key={key} value={key}>
                     <span className="flex w-full items-center justify-between gap-2">
@@ -174,12 +194,18 @@ export function UrlInputBar({
                       <Badge
                         variant="outline"
                         className={
-                          track.is_generated
-                            ? "h-4 shrink-0 border-amber-500/30 bg-amber-500/10 px-1.5 text-[10px] text-amber-700 dark:text-amber-300"
-                            : "h-4 shrink-0 border-emerald-500/30 bg-emerald-500/10 px-1.5 text-[10px] text-emerald-700 dark:text-emerald-300"
+                          st === "whisper_ai"
+                            ? "h-4 shrink-0 border-violet-500/35 bg-violet-500/10 px-1.5 text-[10px] text-violet-700 dark:text-violet-300"
+                            : st === "auto_generated"
+                              ? "h-4 shrink-0 border-amber-500/30 bg-amber-500/10 px-1.5 text-[10px] text-amber-700 dark:text-amber-300"
+                              : "h-4 shrink-0 border-emerald-500/30 bg-emerald-500/10 px-1.5 text-[10px] text-emerald-700 dark:text-emerald-300"
                         }
                       >
-                        {track.is_generated ? "Auto" : "Manual"}
+                        {st === "whisper_ai"
+                          ? "AI"
+                          : st === "auto_generated"
+                            ? "Auto"
+                            : "Manual"}
                       </Badge>
                     </span>
                   </SelectItem>

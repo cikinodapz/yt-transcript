@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import {
+  ChevronDown,
+  ChevronUp,
   Pause,
   Play,
   Repeat,
@@ -107,6 +109,7 @@ interface ShadowingPlayerProps {
   loopRange: LoopRange;
   onClearLoop: () => void;
   onActiveSegmentChange: (index: number) => void;
+  variant?: "default" | "theater" | "mini";
 }
 
 const SPEED_PRESETS = [0.75, 0.85, 1.0, 1.15, 1.25] as const;
@@ -122,9 +125,11 @@ export const ShadowingPlayer = React.forwardRef<
     loopRange,
     onClearLoop,
     onActiveSegmentChange,
+    variant = "default",
   },
   ref
 ) {
+  const [miniVideoCollapsed, setMiniVideoCollapsed] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
   const playerRef = React.useRef<YTPlayerInstance | null>(null);
   const isReadyRef = React.useRef(false);
@@ -390,15 +395,59 @@ export const ShadowingPlayer = React.forwardRef<
     }
   };
 
+  const isMini = variant === "mini";
+  const isTheater = variant === "theater";
+  const hideVideoFrame = isMini && miniVideoCollapsed;
+
   return (
-    <Card className="gap-0 overflow-hidden border border-border/80 bg-card py-0 shadow-xs ring-0">
-      {/* 16:9 YouTube IFrame Embed */}
-      <div className="relative aspect-video w-full bg-black">
+    <Card
+      className={[
+        "gap-0 overflow-hidden border border-border/80 bg-card py-0 ring-0",
+        isMini ? "shadow-2xl ring-1 ring-border/70" : "shadow-xs",
+      ].join(" ")}
+    >
+      {/* Mini-Float Header Bar (collapse video to audio-only bar without unmounting iframe!) */}
+      {isMini && (
+        <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/50 px-2.5 py-1.5 text-[11px]">
+          <span className="font-medium text-foreground/90">Mini Player</span>
+          <div className="flex items-center gap-1.5">
+            <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+              {formatDuration(displayTime)} / {formatDuration(durationSeconds)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setMiniVideoCollapsed((prev) => !prev)}
+              className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              title={hideVideoFrame ? "Show video" : "Audio-only compact bar"}
+            >
+              {hideVideoFrame ? (
+                <>
+                  <ChevronUp className="size-3" />
+                  Video
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="size-3" />
+                  Hide
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 16:9 YouTube IFrame Embed (kept mounted even when collapsed so playback never stops!) */}
+      <div
+        className={[
+          "relative w-full bg-black transition-[height] duration-200",
+          hideVideoFrame ? "h-0 overflow-hidden" : "aspect-video",
+        ].join(" ")}
+      >
         <div
           ref={containerRef}
           className="size-full [&>iframe]:size-full"
         />
-        {!isReady && (
+        {!isReady && !hideVideoFrame && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-neutral-950/70 text-xs text-neutral-300">
             Loading YouTube player…
           </div>
@@ -406,30 +455,30 @@ export const ShadowingPlayer = React.forwardRef<
       </div>
 
       {/* Shadowing Controls Bar */}
-      <div className="space-y-3 p-3.5">
-        {/* Transport + Time Readout */}
-        <div className="flex items-center justify-between gap-2">
+      <div className={isMini ? "space-y-2 p-2.5" : isTheater ? "space-y-2.5 px-3.5 py-2.5" : "space-y-3 p-3.5"}>
+        {/* Transport + Time + (in Theater mode, Speed inline!) */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              size={isMini ? "xs" : "sm"}
               onClick={() => nudge(-3)}
               disabled={!isReady}
               title="Back 3 seconds ([)"
               className="gap-1 px-2 font-mono text-xs"
             >
-              <RotateCcw className="size-3.5" />
+              <RotateCcw className="size-3" />
               -3s
             </Button>
 
             <Button
               type="button"
-              size="sm"
+              size={isMini ? "xs" : "sm"}
               onClick={togglePlay}
               disabled={!isReady}
               title="Play / Pause (Space)"
-              className="min-w-[84px] gap-1.5"
+              className={isMini ? "min-w-[68px] gap-1" : "min-w-[84px] gap-1.5"}
             >
               {isPlaying ? (
                 <>
@@ -447,120 +496,165 @@ export const ShadowingPlayer = React.forwardRef<
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              size={isMini ? "xs" : "sm"}
               onClick={() => nudge(3)}
               disabled={!isReady}
               title="Forward 3 seconds (])"
               className="gap-1 px-2 font-mono text-xs"
             >
               +3s
-              <RotateCw className="size-3.5" />
+              <RotateCw className="size-3" />
             </Button>
           </div>
 
-          <div className="font-mono text-xs text-muted-foreground tabular-nums">
-            <span className="font-semibold text-foreground">
-              {formatDuration(displayTime)}
-            </span>
-            <span className="mx-1">/</span>
-            <span>{formatDuration(durationSeconds)}</span>
-          </div>
+          {isTheater && (
+            <div className="flex flex-wrap items-center gap-1">
+              {SPEED_PRESETS.map((rate) => {
+                const active = playbackRate === rate;
+                return (
+                  <Button
+                    key={rate}
+                    type="button"
+                    size="xs"
+                    variant={active ? "default" : "outline"}
+                    onClick={() => handleSpeedSelect(rate)}
+                    className="min-w-[40px] font-mono text-[11px] tabular-nums"
+                  >
+                    {rate === 1 ? "1.0" : String(rate)}x
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+
+          {!isMini && (
+            <div className="font-mono text-xs text-muted-foreground tabular-nums">
+              <span className="font-semibold text-foreground">
+                {formatDuration(displayTime)}
+              </span>
+              <span className="mx-1">/</span>
+              <span>{formatDuration(durationSeconds)}</span>
+            </div>
+          )}
         </div>
 
-        {/* Speed Presets */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-          <span className="text-xs font-medium text-muted-foreground">
-            Speed
-          </span>
-          <div className="flex flex-wrap items-center gap-1">
-            {SPEED_PRESETS.map((rate) => {
-              const active = playbackRate === rate;
-              return (
-                <Button
-                  key={rate}
-                  type="button"
-                  size="xs"
-                  variant={active ? "default" : "outline"}
-                  onClick={() => handleSpeedSelect(rate)}
-                  className="min-w-[44px] font-mono text-[11px] tabular-nums"
-                >
-                  {rate === 1 ? "1.0" : String(rate)}x
-                </Button>
-              );
-            })}
+        {/* Speed Presets (Default & Mini variants) */}
+        {!isTheater && (
+          <div
+            className={
+              isMini
+                ? "flex items-center justify-between gap-1"
+                : "flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5"
+            }
+          >
+            {!isMini && (
+              <span className="text-xs font-medium text-muted-foreground">
+                Speed
+              </span>
+            )}
+            <div
+              className={
+                isMini
+                  ? "grid w-full grid-cols-5 gap-1"
+                  : "flex flex-wrap items-center gap-1"
+              }
+            >
+              {SPEED_PRESETS.map((rate) => {
+                const active = playbackRate === rate;
+                return (
+                  <Button
+                    key={rate}
+                    type="button"
+                    size="xs"
+                    variant={active ? "default" : "outline"}
+                    onClick={() => handleSpeedSelect(rate)}
+                    className={
+                      isMini
+                        ? "h-6 px-1 font-mono text-[10px] tabular-nums"
+                        : "min-w-[44px] font-mono text-[11px] tabular-nums"
+                    }
+                  >
+                    {rate === 1 ? "1.0" : String(rate)}x
+                  </Button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* A-B Loop Status Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/40 px-2.5 py-2 text-xs">
-          {normalizedLoop && normalizedLoop.complete ? (
-            <>
-              <div className="flex items-center gap-1.5">
-                <Repeat className="size-3.5 text-amber-600 dark:text-amber-400" />
-                <span className="font-medium text-foreground">A–B Loop</span>
-                <Badge
-                  variant="outline"
-                  className="border-amber-500/40 bg-amber-500/15 font-mono text-[11px] text-amber-800 tabular-nums dark:text-amber-300"
-                >
-                  {normalizedLoop.startTs} → {normalizedLoop.endTs}
-                </Badge>
-              </div>
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => seekTo(normalizedLoop.startSec, true)}
-                  className="gap-1 text-xs"
-                  title="Jump to A and play"
-                >
-                  <SkipBack className="size-3" />
-                  Jump A
-                </Button>
+        {/* A-B Loop Status Bar (compact in Mini mode: show only when active) */}
+        {(!isMini || normalizedLoop) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/40 px-2.5 py-1.5 text-xs">
+            {normalizedLoop && normalizedLoop.complete ? (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <Repeat className="size-3.5 text-amber-600 dark:text-amber-400" />
+                  <span className="font-medium text-foreground">A–B</span>
+                  <Badge
+                    variant="outline"
+                    className="border-amber-500/40 bg-amber-500/15 font-mono text-[11px] text-amber-800 tabular-nums dark:text-amber-300"
+                  >
+                    {normalizedLoop.startTs} → {normalizedLoop.endTs}
+                  </Badge>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => seekTo(normalizedLoop.startSec, true)}
+                    className="gap-1 text-xs"
+                    title="Jump to A and play"
+                  >
+                    <SkipBack className="size-3" />
+                    {!isMini && "Jump A"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={onClearLoop}
+                    className="gap-1 text-xs text-muted-foreground hover:text-destructive"
+                    title="Clear A-B loop"
+                  >
+                    <X className="size-3" />
+                    {!isMini && "Clear"}
+                  </Button>
+                </div>
+              </>
+            ) : normalizedLoop ? (
+              <>
+                <div className="flex items-center gap-1.5 text-muted-foreground">
+                  <Repeat className="size-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    {normalizedLoop.startIdx !== null
+                      ? `Loop A at ${normalizedLoop.labelTs} — pick B`
+                      : `Loop B at ${normalizedLoop.labelTs} — pick A`}
+                  </span>
+                </div>
                 <Button
                   type="button"
                   variant="ghost"
                   size="xs"
                   onClick={onClearLoop}
-                  className="gap-1 text-xs text-muted-foreground hover:text-destructive"
+                  className="text-xs text-muted-foreground hover:text-destructive"
                 >
                   <X className="size-3" />
                   Clear
                 </Button>
-              </div>
-            </>
-          ) : normalizedLoop ? (
-            <>
+              </>
+            ) : (
               <div className="flex items-center gap-1.5 text-muted-foreground">
-                <Repeat className="size-3.5 text-amber-600 dark:text-amber-400" />
+                <Repeat className="size-3.5" />
                 <span>
-                  {normalizedLoop.startIdx !== null
-                    ? `Loop A set at ${normalizedLoop.labelTs} — pick B on another line`
-                    : `Loop B set at ${normalizedLoop.labelTs} — pick A on another line`}
+                  Click <strong className="font-semibold text-foreground">A</strong>{" "}
+                  &amp; <strong className="font-semibold text-foreground">B</strong>{" "}
+                  on any transcript line to auto-loop a sentence.
                 </span>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={onClearLoop}
-                className="text-xs text-muted-foreground hover:text-destructive"
-              >
-                <X className="size-3" />
-                Clear
-              </Button>
-            </>
-          ) : (
-            <div className="flex items-center gap-1.5 text-muted-foreground">
-              <Repeat className="size-3.5" />
-              <span>
-                Click <strong className="font-semibold text-foreground">A</strong>{" "}
-                &amp; <strong className="font-semibold text-foreground">B</strong>{" "}
-                on any transcript line to auto-loop a sentence.
-              </span>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
     </Card>
   );

@@ -56,25 +56,58 @@ class TranscriptCache:
             return None
         return resp.model_copy(update={"cached": True})
 
+    def _merge_tracks(self, loaded: list[TranscriptResponse]) -> list[TrackInfo]:
+        """Merge available tracks across all cached variants of a video (preserving Whisper AI tracks)."""
+        latest = max(loaded, key=lambda item: item.extracted_at)
+        merged: list[TrackInfo] = []
+        seen: set[tuple[str, SourceType]] = set()
+
+        def _add(track: TrackInfo) -> None:
+            st = track.resolved_source_type()
+            key = (track.code, st)
+            if key not in seen:
+                seen.add(key)
+                merged.append(
+                    track if track.source_type is not None else track.model_copy(update={"source_type": st})
+                )
+
+        # Include any cached whisper_ai track first so English AI stays selectable in the dropdown
+        for item in loaded:
+            if item.source_type == "whisper_ai":
+                _add(
+                    TrackInfo(
+                        code=item.language,
+                        name=item.language_name,
+                        is_generated=True,
+                        source_type="whisper_ai",
+                    )
+                )
+
+        for track in latest.available_tracks:
+            _add(track)
+
+        for item in loaded:
+            for track in item.available_tracks:
+                _add(track)
+
+        return merged
+
     def get_for_request(
         self,
         video_id: str,
         lang: str,
         prefer_manual: bool,
-        track_selector: Callable[[list[TrackInfo], str, bool], TrackInfo | None],
+        track_selector: Callable[..., TrackInfo | None],
+        prefer_source: SourceType | None = None,
     ) -> TranscriptResponse | None:
         """
-        Resolve a cached transcript for `(video_id, lang, prefer_manual)`.
-        Uses `available_tracks` recorded in any existing cache file for `video_id`
+        Resolve a cached transcript for `(video_id, lang, prefer_manual, prefer_source)`.
+        Uses merged `available_tracks` recorded across existing cache files for `video_id`
         together with `track_selector` so we:
-          - Hit cache when the winning track (e.g. `en-US` manual or `en` auto-only) is already cached.
+          - Hit cache when the winning track (e.g. `en-US` manual, `en` auto-only, or `en` whisper_ai) is cached.
+          - Preserve cached Whisper AI tracks in `available_tracks` when viewing other cached tracks.
           - Miss cache when the user requests a different track that hasn't been fetched yet.
         """
-        preferred_source: SourceType = "manual" if prefer_manual else "auto_generated"
-        exact = self.get_exact(video_id, lang, preferred_source)
-        if exact is not None:
-            return exact
-
         existing_files = self._video_files(video_id)
         if not existing_files:
             return None
@@ -88,16 +121,31 @@ class TranscriptCache:
         if not loaded:
             return None
 
-        # Use available_tracks from the most recent cached entry for this video
-        latest = max(loaded, key=lambda item: item.extracted_at)
-        selected = track_selector(latest.available_tracks, lang, prefer_manual)
+        merged_tracks = self._merge_tracks(loaded)
+
+        if prefer_source is not None:
+            for item in loaded:
+                if item.language == lang and item.source_type == prefer_source:
+                    return item.model_copy(update={"cached": True, "available_tracks": merged_tracks})
+
+        preferred_source: SourceType = "manual" if prefer_manual else "auto_generated"
+        if prefer_source is None:
+            for item in loaded:
+                if item.language == lang and item.source_type == preferred_source:
+                    return item.model_copy(update={"cached": True, "available_tracks": merged_tracks})
+
+        try:
+            selected = track_selector(merged_tracks, lang, prefer_manual, prefer_source=prefer_source)
+        except TypeError:
+            selected = track_selector(merged_tracks, lang, prefer_manual)
+
         if selected is None:
             return None
 
-        target_source: SourceType = "auto_generated" if selected.is_generated else "manual"
+        target_source: SourceType = selected.resolved_source_type()
         for item in loaded:
             if item.language == selected.code and item.source_type == target_source:
-                return item.model_copy(update={"cached": True})
+                return item.model_copy(update={"cached": True, "available_tracks": merged_tracks})
 
         return None
 

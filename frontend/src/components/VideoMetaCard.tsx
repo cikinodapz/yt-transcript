@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   Clock,
+  Cpu,
   Database,
   ExternalLink,
   FileText,
@@ -27,14 +28,21 @@ interface VideoMetaCardProps {
   transcript: TranscriptResponse;
   isRefreshing: boolean;
   onRefresh: () => void;
+  whisperAvailable?: boolean;
+  isWhisperRunning?: boolean;
+  onTranscribeWhisper?: () => void;
 }
 
 export function VideoMetaCard({
   transcript,
   isRefreshing,
   onRefresh,
+  whisperAvailable = false,
+  isWhisperRunning = false,
+  onTranscribeWhisper,
 }: VideoMetaCardProps) {
   const isManual = transcript.source_type === "manual";
+  const isWhisper = transcript.source_type === "whisper_ai";
   const pace = getWpmPace(transcript.stats.estimated_wpm);
   const youtubeUrl = `https://www.youtube.com/watch?v=${transcript.video_id}`;
 
@@ -72,6 +80,14 @@ export function VideoMetaCard({
                 >
                   <ShieldCheck className="size-3" />
                   Manual Caption
+                </Badge>
+              ) : isWhisper ? (
+                <Badge
+                  variant="outline"
+                  className="border-violet-500/35 bg-violet-500/10 text-violet-700 dark:text-violet-300"
+                >
+                  <Cpu className="size-3" />
+                  Whisper AI (Local)
                 </Badge>
               ) : (
                 <Badge
@@ -150,6 +166,28 @@ export function VideoMetaCard({
         </div>
 
         <div className="flex shrink-0 items-center justify-end gap-2 self-end sm:self-center">
+          {whisperAvailable && onTranscribeWhisper && !isWhisper && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onTranscribeWhisper}
+                    disabled={isWhisperRunning || isRefreshing}
+                    className="gap-1.5 border-violet-500/35 bg-violet-500/10 text-violet-700 hover:bg-violet-500/20 dark:text-violet-300"
+                  />
+                }
+              >
+                <Cpu className="size-3.5" />
+                <span>AI English</span>
+              </TooltipTrigger>
+              <TooltipContent>
+                Transcribe English directly from video audio using local Whisper AI (GPU)
+              </TooltipContent>
+            </Tooltip>
+          )}
           <Tooltip>
             <TooltipTrigger
               render={
@@ -158,7 +196,7 @@ export function VideoMetaCard({
                   variant="outline"
                   size="sm"
                   onClick={onRefresh}
-                  disabled={isRefreshing}
+                  disabled={isRefreshing || isWhisperRunning}
                   className="gap-1.5"
                 />
               }
@@ -169,7 +207,9 @@ export function VideoMetaCard({
               <span>Refresh</span>
             </TooltipTrigger>
             <TooltipContent>
-              Bypass local cache and re-fetch latest captions from YouTube
+              {isWhisper
+                ? "Re-run local Whisper AI transcription from video audio"
+                : "Bypass local cache and re-fetch latest captions from YouTube"}
             </TooltipContent>
           </Tooltip>
         </div>

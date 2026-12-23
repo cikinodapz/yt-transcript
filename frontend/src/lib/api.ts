@@ -4,6 +4,9 @@ import type {
   HistoryResponse,
   TranscriptRequest,
   TranscriptResponse,
+  WhisperJobResponse,
+  WhisperStatusResponse,
+  WhisperTranscribeRequest,
 } from "@/types/transcript";
 
 export class ApiError extends Error {
@@ -90,4 +93,57 @@ export async function deleteHistoryItem(
     throw new ApiError(res.status, await parseErrorDetail(res));
   }
   return (await res.json()) as DeleteHistoryResponse;
+}
+
+export async function fetchWhisperStatus(): Promise<WhisperStatusResponse> {
+  const res = await fetch("/api/whisper/status", {
+    method: "GET",
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, await parseErrorDetail(res));
+  }
+  return (await res.json()) as WhisperStatusResponse;
+}
+
+export async function startWhisperTranscription(
+  payload: WhisperTranscribeRequest,
+  signal?: AbortSignal
+): Promise<WhisperJobResponse> {
+  let res: Response;
+  try {
+    res = await fetch("/api/whisper/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
+    throw new ApiError(
+      0,
+      "Unable to reach the local Whisper AI API. Make sure the FastAPI backend is running on port 8000."
+    );
+  }
+  if (!res.ok) {
+    throw new ApiError(res.status, await parseErrorDetail(res));
+  }
+  return (await res.json()) as WhisperJobResponse;
+}
+
+export async function pollWhisperJob(
+  jobId: string,
+  signal?: AbortSignal
+): Promise<WhisperJobResponse> {
+  const res = await fetch(`/api/whisper/jobs/${encodeURIComponent(jobId)}`, {
+    method: "GET",
+    cache: "no-store",
+    signal,
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, await parseErrorDetail(res));
+  }
+  return (await res.json()) as WhisperJobResponse;
 }

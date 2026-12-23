@@ -1,6 +1,7 @@
 import type {
   AvailableTrack,
   ExportOptions,
+  SourceType,
   TranscriptResponse,
   TranscriptSegment,
 } from "@/types/transcript";
@@ -115,7 +116,11 @@ export function formatTranscriptMarkdown(
 ): string {
   const { text } = formatTranscriptText(transcript.segments, options, range);
   const sourceLabel =
-    transcript.source_type === "manual" ? "Manual Caption" : "Auto-Generated";
+    transcript.source_type === "manual"
+      ? "Manual Caption"
+      : transcript.source_type === "whisper_ai"
+        ? "Whisper AI (Local Audio)"
+        : "Auto-Generated";
   const rangeNote = range
     ? `- **Range:** ${transcript.segments[range.startIndex]?.timestamp ?? "0:00"} – ${transcript.segments[range.endIndex]?.timestamp ?? ""}\n`
     : "";
@@ -227,13 +232,41 @@ export function findActiveSegmentIndex(
   return ans;
 }
 
-export function trackKey(track: Pick<AvailableTrack, "code" | "is_generated">): string {
-  return `${track.code}::${track.is_generated ? "auto" : "manual"}`;
+export function resolveTrackSourceType(
+  track: Pick<AvailableTrack, "is_generated" | "source_type">
+): SourceType {
+  if (track.source_type) return track.source_type;
+  return track.is_generated ? "auto_generated" : "manual";
 }
 
-export function parseTrackKey(key: string): { code: string; is_generated: boolean } {
+export function isEnglishCode(code: string | null | undefined): boolean {
+  if (!code) return false;
+  return /^en([-_]|$)/i.test(code.trim());
+}
+
+export function trackKey(
+  track: Pick<AvailableTrack, "code" | "is_generated" | "source_type">
+): string {
+  return `${track.code}::${resolveTrackSourceType(track)}`;
+}
+
+export function parseTrackKey(key: string): {
+  code: string;
+  is_generated: boolean;
+  source_type: SourceType;
+} {
   const [code, kind] = key.split("::");
-  return { code: code || "en", is_generated: kind === "auto" };
+  if (kind === "whisper_ai") {
+    return { code: code || "en", is_generated: true, source_type: "whisper_ai" };
+  }
+  if (kind === "auto" || kind === "auto_generated") {
+    return {
+      code: code || "en",
+      is_generated: true,
+      source_type: "auto_generated",
+    };
+  }
+  return { code: code || "en", is_generated: false, source_type: "manual" };
 }
 
 export function buildSafeFilename(

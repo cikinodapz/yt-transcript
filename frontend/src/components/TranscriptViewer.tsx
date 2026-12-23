@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import type {
   ExportOptions,
   LoopRange,
+  TranscriptFontSize,
   TranscriptSegment,
 } from "@/types/transcript";
 import {
@@ -31,11 +32,27 @@ interface TranscriptViewerProps {
   options: ExportOptions;
   activeSegmentIndex: number;
   loopRange: LoopRange;
+  fontSize?: TranscriptFontSize;
+  heightClass?: string;
   onSeek: (startSeconds: number, segmentIndex: number) => void;
   onSetLoopA: (segmentIndex: number) => void;
   onSetLoopB: (segmentIndex: number) => void;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
 }
+
+const ROW_FONT_CLASS: Record<TranscriptFontSize, string> = {
+  sm: "text-[14px] leading-[1.6]",
+  md: "text-[15px] leading-[1.65]",
+  lg: "text-[17px] leading-[1.7]",
+  xl: "text-[20px] leading-[1.75]",
+};
+
+const CLEAN_FONT_CLASS: Record<TranscriptFontSize, string> = {
+  sm: "text-[14.5px] leading-[1.75]",
+  md: "text-[16px] leading-[1.85]",
+  lg: "text-[18px] leading-[1.9]",
+  xl: "text-[21px] leading-[1.95]",
+};
 
 /**
  * Highlights exact case-insensitive matches WITHOUT changing a single character
@@ -69,6 +86,7 @@ interface TranscriptRowProps {
   isInLoop: boolean;
   isCurrentMatch: boolean;
   searchQuery: string;
+  fontSizeClass: string;
   onSeek: (startSeconds: number, segmentIndex: number) => void;
   onSetLoopA: (segmentIndex: number) => void;
   onSetLoopB: (segmentIndex: number) => void;
@@ -83,6 +101,7 @@ const TranscriptRow = React.memo(function TranscriptRow({
   isInLoop,
   isCurrentMatch,
   searchQuery,
+  fontSizeClass,
   onSeek,
   onSetLoopA,
   onSetLoopB,
@@ -125,7 +144,8 @@ const TranscriptRow = React.memo(function TranscriptRow({
       {/* Strict Verbatim Line */}
       <p
         className={[
-          "min-w-0 flex-1 text-[15px] leading-[1.65] tracking-[-0.005em] break-words select-text",
+          "min-w-0 flex-1 tracking-[-0.005em] break-words select-text",
+          fontSizeClass,
           isActive
             ? "font-medium text-foreground"
             : "text-foreground/90",
@@ -191,11 +211,15 @@ export function TranscriptViewer({
   options,
   activeSegmentIndex,
   loopRange,
+  fontSize = "md",
+  heightClass = "min-h-[460px] lg:h-[calc(100vh-220px)] lg:min-h-[540px]",
   onSeek,
   onSetLoopA,
   onSetLoopB,
   searchInputRef,
 }: TranscriptViewerProps) {
+  const rowFontClass = ROW_FONT_CLASS[fontSize];
+  const cleanFontClass = CLEAN_FONT_CLASS[fontSize];
   const [searchQuery, setSearchQuery] = React.useState("");
   const [deferredQuery, setDeferredQuery] = React.useState("");
   const [currentMatchPos, setCurrentMatchPos] = React.useState(0);
@@ -293,7 +317,9 @@ export function TranscriptViewer({
   }, [loopRange]);
 
   return (
-    <div className="flex min-h-[460px] flex-col overflow-hidden rounded-xl border border-border/80 bg-card shadow-xs lg:h-[calc(100vh-220px)] lg:min-h-[540px]">
+    <div
+      className={`flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card shadow-xs ${heightClass}`}
+    >
       {/* Viewer Top Bar: Search + Auto-Follow */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 bg-muted/25 px-3.5 py-2.5">
         <div className="relative flex min-w-[200px] flex-1 items-center gap-1.5">
@@ -420,6 +446,7 @@ export function TranscriptViewer({
                       isInLoop={isInLoop}
                       isCurrentMatch={idx === currentMatchSegmentIndex}
                       searchQuery={deferredQuery}
+                      fontSizeClass={rowFontClass}
                       onSeek={onSeek}
                       onSetLoopA={onSetLoopA}
                       onSetLoopB={onSetLoopB}
@@ -430,7 +457,7 @@ export function TranscriptViewer({
               </div>
             ) : (
               /* Clean Text Mode (no timestamps, verbatim words joined cleanly, still click-to-seek) */
-              <div className="px-2 py-1 text-[16px] leading-[1.85] text-foreground/90 select-text">
+              <div className={`px-2 py-1 text-foreground/90 select-text ${cleanFontClass}`}>
                 {displayRows.map((row) => {
                   const idx = row.index;
                   const isActive = idx === activeSegmentIndex;

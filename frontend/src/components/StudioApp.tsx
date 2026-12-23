@@ -7,16 +7,22 @@ import {
   BookOpen,
   Clock,
   Columns2,
+  Cpu,
   History,
+  Loader2,
+  Maximize2,
+  Minimize2,
   Moon,
   ShieldCheck,
   Sparkles,
   Sun,
+  X,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Tooltip,
@@ -26,10 +32,12 @@ import {
 import { UrlInputBar } from "@/components/UrlInputBar";
 import { VideoMetaCard } from "@/components/VideoMetaCard";
 import { ExportToolbar } from "@/components/ExportToolbar";
+import { LayoutCustomizer } from "@/components/LayoutCustomizer";
 import {
   ShadowingPlayer,
   type ShadowingPlayerHandle,
 } from "@/components/ShadowingPlayer";
+import { TeleprompterViewer } from "@/components/TeleprompterViewer";
 import { TranscriptViewer } from "@/components/TranscriptViewer";
 import { HistorySidebar } from "@/components/HistorySidebar";
 import {
@@ -38,15 +46,68 @@ import {
   deleteHistoryItem,
   fetchHistory,
   fetchTranscript,
+  fetchWhisperStatus,
+  pollWhisperJob,
+  startWhisperTranscription,
 } from "@/lib/api";
-import { formatDuration, trackKey } from "@/lib/format";
-import type {
-  ExportOptions,
-  HistoryItem,
-  LoopRange,
-  StudioMode,
-  TranscriptResponse,
+import {
+  formatDuration,
+  isEnglishCode,
+  resolveTrackSourceType,
+  trackKey,
+} from "@/lib/format";
+import {
+  DEFAULT_LAYOUT_CONFIG,
+  type ExportOptions,
+  type HistoryItem,
+  type LoopRange,
+  type ShadowingLayoutPreset,
+  type SourceType,
+  type SplitRatio,
+  type StudioLayoutConfig,
+  type StudioMode,
+  type TranscriptFontSize,
+  type TranscriptResponse,
+  type WhisperJobResponse,
+  type WhisperStatusResponse,
 } from "@/types/transcript";
+
+const VALID_PRESETS = new Set<ShadowingLayoutPreset>([
+  "split-left",
+  "split-right",
+  "theater",
+  "teleprompter",
+  "mini-float",
+]);
+const VALID_RATIOS = new Set<SplitRatio>(["compact", "balanced", "wide"]);
+const VALID_FONTS = new Set<TranscriptFontSize>(["sm", "md", "lg", "xl"]);
+
+function parseStoredLayoutConfig(raw: string | null): StudioLayoutConfig {
+  if (!raw) return DEFAULT_LAYOUT_CONFIG;
+  try {
+    const parsed = JSON.parse(raw) as Partial<StudioLayoutConfig>;
+    return {
+      preset:
+        parsed.preset && VALID_PRESETS.has(parsed.preset)
+          ? parsed.preset
+          : DEFAULT_LAYOUT_CONFIG.preset,
+      splitRatio:
+        parsed.splitRatio && VALID_RATIOS.has(parsed.splitRatio)
+          ? parsed.splitRatio
+          : DEFAULT_LAYOUT_CONFIG.splitRatio,
+      fontSize:
+        parsed.fontSize && VALID_FONTS.has(parsed.fontSize)
+          ? parsed.fontSize
+          : DEFAULT_LAYOUT_CONFIG.fontSize,
+      zenTop:
+        typeof parsed.zenTop === "boolean"
+          ? parsed.zenTop
+          : DEFAULT_LAYOUT_CONFIG.zenTop,
+    };
+  } catch {
+    return DEFAULT_LAYOUT_CONFIG;
+  }
+}
 
 export function StudioApp() {
   const { resolvedTheme, setTheme } = useTheme();
@@ -60,6 +121,26 @@ export function StudioApp() {
   const [apiStatus, setApiStatus] = React.useState<
     "checking" | "online" | "offline"
   >("checking");
+  const [whisperStatus, setWhisperStatus] =
+    React.useState<WhisperStatusResponse | null>(null);
+  const [alwaysEnglishOverride, setAlwaysEnglishOverride] = React.useState<
+    boolean | null
+  >(null);
+  const storedAlwaysEnglish = React.useSyncExternalStore(
+    () => () => {},
+    () => {
+      try {
+        return window.localStorage.getItem("verbatim:alwaysEnglish") !== "false";
+      } catch {
+        return true;
+      }
+    },
+    () => true
+  );
+  const alwaysEnglish = alwaysEnglishOverride ?? storedAlwaysEnglish;
+  const [whisperJob, setWhisperJob] =
+    React.useState<WhisperJobResponse | null>(null);
+  const [whisperNotice, setWhisperNotice] = React.useState<string | null>(null);
   const [historyItems, setHistoryItems] = React.useState<HistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = React.useState(false);
   const [historyOpen, setHistoryOpen] = React.useState(false);
@@ -75,6 +156,33 @@ export function StudioApp() {
 
   // View & export options (strict verbatim defaults matching target format)
   const [mode, setMode] = React.useState<StudioMode>("studio");
+  const [layoutOverride, setLayoutOverride] =
+    React.useState<StudioLayoutConfig | null>(null);
+  const storedLayoutRaw = React.useSyncExternalStore(
+    () => () => {},
+    () => {
+      try {
+        return window.localStorage.getItem("verbatim:layoutConfig");
+      } catch {
+        return null;
+      }
+    },
+    () => null
+  );
+  const layoutConfig = React.useMemo(
+    () => layoutOverride ?? parseStoredLayoutConfig(storedLayoutRaw),
+    [layoutOverride, storedLayoutRaw]
+  );
+
+  const handleLayoutChange = React.useCallback((next: StudioLayoutConfig) => {
+    setLayoutOverride(next);
+    try {
+      window.localStorage.setItem("verbatim:layoutConfig", JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   const [exportOptions, setExportOptions] = React.useState<ExportOptions>({
     includeTimestamps: true,
     includeHeader: true,
@@ -92,6 +200,15 @@ export function StudioApp() {
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const abortRef = React.useRef<AbortController | null>(null);
 
+  const handleToggleAlwaysEnglish = React.useCallback((checked: boolean) => {
+    setAlwaysEnglishOverride(checked);
+    try {
+      window.localStorage.setItem("verbatim:alwaysEnglish", String(checked));
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
   const loadHistory = React.useCallback(async () => {
     setHistoryLoading(true);
     try {
@@ -104,7 +221,7 @@ export function StudioApp() {
     }
   }, []);
 
-  // Check backend health and load history on mount
+  // Check backend health, Whisper GPU status, and load history on mount
   React.useEffect(() => {
     let active = true;
     checkHealth()
@@ -113,6 +230,13 @@ export function StudioApp() {
       })
       .catch(() => {
         if (active) setApiStatus("offline");
+      });
+    fetchWhisperStatus()
+      .then((status) => {
+        if (active) setWhisperStatus(status);
+      })
+      .catch(() => {
+        // Whisper status optional if backend offline
       });
     fetchHistory()
       .then((data) => {
@@ -126,14 +250,118 @@ export function StudioApp() {
     };
   }, []);
 
+  const runWhisperTranscription = React.useCallback(
+    async (
+      targetUrl: string,
+      opts?: {
+        force_refresh?: boolean;
+        reason?: string;
+        controller?: AbortController;
+      }
+    ) => {
+      const controller = opts?.controller ?? new AbortController();
+      if (!opts?.controller) {
+        abortRef.current?.abort();
+        abortRef.current = controller;
+      }
+
+      setIsLoading(true);
+      setErrorMessage(null);
+      setWhisperNotice(opts?.reason ?? null);
+
+      try {
+        let job = await startWhisperTranscription(
+          {
+            url: targetUrl,
+            lang: "en",
+            force_refresh: Boolean(opts?.force_refresh),
+          },
+          controller.signal
+        );
+        setWhisperJob(job);
+
+        while (job.status !== "completed" && job.status !== "failed") {
+          await new Promise<void>((resolve, reject) => {
+            const timer = window.setTimeout(resolve, 750);
+            const onAbort = () => {
+              window.clearTimeout(timer);
+              reject(new DOMException("Aborted", "AbortError"));
+            };
+            if (controller.signal.aborted) {
+              onAbort();
+              return;
+            }
+            controller.signal.addEventListener("abort", onAbort, { once: true });
+          });
+
+          job = await pollWhisperJob(job.job_id, controller.signal);
+          setWhisperJob(job);
+        }
+
+        if (job.status === "failed" || !job.result) {
+          const msg = job.error || "Local Whisper AI transcription failed.";
+          setErrorMessage(msg);
+          toast.error("Whisper AI failed", { description: msg });
+          return;
+        }
+
+        setTranscript(job.result);
+        setApiStatus("online");
+        setActiveSegmentIndex(-1);
+        setLoopRange({ startIndex: null, endIndex: null });
+        loadHistory();
+
+        toast.success(
+          job.result.cached
+            ? "Loaded English (Whisper AI) from cache"
+            : "Transcribed English with local Whisper AI",
+          {
+            description: `${job.result.stats.word_count.toLocaleString()} words · ${
+              (job.device || "local").toUpperCase()
+            }${job.model_name ? ` (${job.model_name})` : ""}`,
+          }
+        );
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        const message =
+          err instanceof ApiError
+            ? err.detail
+            : err instanceof Error
+              ? err.message
+              : "Failed to run local Whisper AI transcription.";
+        setErrorMessage(message);
+        toast.error("Whisper AI failed", { description: message });
+      } finally {
+        setWhisperJob(null);
+        setWhisperNotice(null);
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [loadHistory]
+  );
+
+  const handleCancelWhisper = React.useCallback(() => {
+    abortRef.current?.abort();
+    setWhisperJob(null);
+    setWhisperNotice(null);
+    setIsLoading(false);
+    setIsRefreshing(false);
+    toast.info("Cancelled local Whisper AI transcription.");
+  }, []);
+
   const runExtraction = React.useCallback(
     async (
       targetUrl: string,
       opts?: {
         lang?: string;
         prefer_manual?: boolean;
+        prefer_source?: SourceType | null;
         force_refresh?: boolean;
         silentToast?: boolean;
+        explicitTrackPick?: boolean;
       }
     ) => {
       abortRef.current?.abort();
@@ -141,12 +369,20 @@ export function StudioApp() {
       abortRef.current = controller;
 
       const isForce = Boolean(opts?.force_refresh);
+      const isDefaultEnglishRequest =
+        !opts?.explicitTrackPick &&
+        (!opts?.lang || isEnglishCode(opts.lang)) &&
+        opts?.prefer_source !== "manual" &&
+        opts?.prefer_source !== "auto_generated";
+
       if (isForce) {
         setIsRefreshing(true);
       } else {
         setIsLoading(true);
       }
       setErrorMessage(null);
+      setWhisperJob(null);
+      setWhisperNotice(null);
 
       try {
         const res = await fetchTranscript(
@@ -156,10 +392,30 @@ export function StudioApp() {
             ...(opts?.prefer_manual !== undefined
               ? { prefer_manual: opts.prefer_manual }
               : { prefer_manual: true }),
+            ...(opts?.prefer_source ? { prefer_source: opts.prefer_source } : {}),
             ...(isForce ? { force_refresh: true } : {}),
           },
           controller.signal
         );
+
+        // If user wants Always English and YouTube only returned a non-English track (e.g. id/es),
+        // automatically fall back to local GPU Whisper AI transcription from audio!
+        if (
+          isDefaultEnglishRequest &&
+          !isEnglishCode(res.language) &&
+          alwaysEnglish &&
+          whisperStatus?.available
+        ) {
+          setTranscript(res);
+          await runWhisperTranscription(
+            `https://www.youtube.com/watch?v=${res.video_id}`,
+            {
+              reason: `No English captions on YouTube (found ${res.language_name}) — auto-transcribing English from audio…`,
+              controller,
+            }
+          );
+          return;
+        }
 
         setTranscript(res);
         setApiStatus("online");
@@ -173,12 +429,16 @@ export function StudioApp() {
               description: `${res.stats.segment_count.toLocaleString()} verbatim lines · ${res.stats.word_count.toLocaleString()} words`,
             });
           } else {
+            const sourceLabel =
+              res.source_type === "manual"
+                ? "Manual Caption"
+                : res.source_type === "whisper_ai"
+                  ? "Whisper AI"
+                  : "Auto-Generated";
             toast.success(
               res.cached ? "Loaded from local cache" : "Transcript extracted",
               {
-                description: `${res.language_name} (${
-                  res.source_type === "manual" ? "Manual Caption" : "Auto-Generated"
-                }) · ${res.stats.word_count.toLocaleString()} words`,
+                description: `${res.language_name} (${sourceLabel}) · ${res.stats.word_count.toLocaleString()} words`,
               }
             );
           }
@@ -187,6 +447,24 @@ export function StudioApp() {
         if (err instanceof DOMException && err.name === "AbortError") {
           return;
         }
+
+        // If subtitles are completely disabled / unavailable on YouTube (404),
+        // automatically fall back to local GPU Whisper AI when Always English is enabled!
+        if (
+          err instanceof ApiError &&
+          err.status === 404 &&
+          isDefaultEnglishRequest &&
+          alwaysEnglish &&
+          whisperStatus?.available
+        ) {
+          await runWhisperTranscription(targetUrl, {
+            reason:
+              "YouTube subtitles are disabled for this video — auto-transcribing English from audio…",
+            controller,
+          });
+          return;
+        }
+
         const message =
           err instanceof ApiError
             ? err.detail
@@ -203,7 +481,7 @@ export function StudioApp() {
         setIsRefreshing(false);
       }
     },
-    [loadHistory]
+    [alwaysEnglish, whisperStatus, loadHistory, runWhisperTranscription]
   );
 
   const handleUrlSubmit = React.useCallback(
@@ -214,12 +492,23 @@ export function StudioApp() {
   );
 
   const handleTrackChange = React.useCallback(
-    (track: { code: string; is_generated: boolean }) => {
+    (track: { code: string; is_generated: boolean; source_type: SourceType }) => {
       if (!transcript) return;
       const targetUrl = `https://www.youtube.com/watch?v=${transcript.video_id}`;
+      if (track.source_type === "whisper_ai") {
+        runExtraction(targetUrl, {
+          lang: track.code,
+          prefer_manual: false,
+          prefer_source: "whisper_ai",
+          explicitTrackPick: true,
+        });
+        return;
+      }
       runExtraction(targetUrl, {
         lang: track.code,
-        prefer_manual: !track.is_generated,
+        prefer_manual: track.source_type === "manual",
+        prefer_source: track.source_type,
+        explicitTrackPick: true,
       });
     },
     [transcript, runExtraction]
@@ -228,12 +517,37 @@ export function StudioApp() {
   const handleRefresh = React.useCallback(() => {
     if (!transcript) return;
     const targetUrl = `https://www.youtube.com/watch?v=${transcript.video_id}`;
+    if (transcript.source_type === "whisper_ai") {
+      setIsRefreshing(true);
+      runWhisperTranscription(targetUrl, {
+        force_refresh: true,
+        reason: "Re-transcribing English audio with local Whisper AI…",
+      });
+      return;
+    }
     runExtraction(targetUrl, {
       lang: transcript.language,
       prefer_manual: transcript.source_type === "manual",
+      prefer_source: transcript.source_type,
       force_refresh: true,
+      explicitTrackPick: true,
     });
-  }, [transcript, runExtraction]);
+  }, [transcript, runExtraction, runWhisperTranscription]);
+
+  const handleManualWhisperTranscribe = React.useCallback(
+    (targetUrlOverride?: string) => {
+      const targetUrl =
+        targetUrlOverride ||
+        (transcript
+          ? `https://www.youtube.com/watch?v=${transcript.video_id}`
+          : urlInput.trim());
+      if (!targetUrl) return;
+      runWhisperTranscription(targetUrl, {
+        reason: "Transcribing English directly from video audio using local Whisper AI…",
+      });
+    },
+    [transcript, urlInput, runWhisperTranscription]
+  );
 
   const handleSelectHistory = React.useCallback(
     (item: HistoryItem) => {
@@ -242,6 +556,8 @@ export function StudioApp() {
       runExtraction(targetUrl, {
         lang: item.language,
         prefer_manual: item.source_type === "manual",
+        prefer_source: item.source_type,
+        explicitTrackPick: true,
       });
     },
     [runExtraction]
@@ -309,6 +625,24 @@ export function StudioApp() {
     setLoopRange({ startIndex: null, endIndex: null });
   }, []);
 
+  const handleLoopSingleLine = React.useCallback(
+    (segmentIndex: number) => {
+      setLoopRange((prev) => {
+        if (prev.startIndex === segmentIndex && prev.endIndex === segmentIndex) {
+          toast.info("Cleared single-line loop");
+          return { startIndex: null, endIndex: null };
+        }
+        const seg = transcript?.segments[segmentIndex];
+        if (seg) {
+          playerRef.current?.seekTo(seg.start, true);
+          toast.info(`Looping line at ${seg.timestamp}`);
+        }
+        return { startIndex: segmentIndex, endIndex: segmentIndex };
+      });
+    },
+    [transcript]
+  );
+
   // Studio keyboard shortcuts (Space, [, ], /)
   React.useEffect(() => {
     if (!transcript) return;
@@ -344,9 +678,10 @@ export function StudioApp() {
   // Determine active track key for Select dropdown
   const activeTrackKey = React.useMemo(() => {
     if (!transcript || transcript.available_tracks.length === 0) return null;
-    const isGenerated = transcript.source_type === "auto_generated";
     const exact = transcript.available_tracks.find(
-      (t) => t.code === transcript.language && t.is_generated === isGenerated
+      (t) =>
+        t.code === transcript.language &&
+        resolveTrackSourceType(t) === transcript.source_type
     );
     if (exact) return trackKey(exact);
     const sameLang = transcript.available_tracks.find(
@@ -355,6 +690,154 @@ export function StudioApp() {
     if (sameLang) return trackKey(sameLang);
     return trackKey(transcript.available_tracks[0]);
   }, [transcript]);
+
+  const isViewingNonEnglish = Boolean(
+    transcript && !isEnglishCode(transcript.language)
+  );
+  const cachedWhisperTrack = React.useMemo(() => {
+    if (!transcript) return null;
+    return (
+      transcript.available_tracks.find(
+        (t) =>
+          isEnglishCode(t.code) && resolveTrackSourceType(t) === "whisper_ai"
+      ) ?? null
+    );
+  }, [transcript]);
+
+  const whisperProgressCard = whisperJob ? (
+    <div className="rounded-xl border border-violet-500/35 bg-violet-500/[0.07] px-4 py-3.5 shadow-xs dark:bg-violet-500/10">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-violet-700 dark:text-violet-300">
+            <Loader2 className="size-4 animate-spin" />
+          </span>
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-medium text-foreground">
+                Local Whisper AI — English Audio Transcription
+              </p>
+              <Badge
+                variant="outline"
+                className="border-violet-500/35 bg-violet-500/10 font-mono text-[10px] text-violet-700 dark:text-violet-300"
+              >
+                <Cpu className="size-2.5" />
+                {(whisperJob.device || whisperStatus?.device || "local").toUpperCase()}
+                {whisperJob.model_name ? ` · ${whisperJob.model_name}` : ""}
+              </Badge>
+            </div>
+            {whisperNotice && (
+              <p className="text-xs text-muted-foreground">{whisperNotice}</p>
+            )}
+            <p className="text-xs font-medium text-violet-800 dark:text-violet-200">
+              {whisperJob.message}
+            </p>
+          </div>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          onClick={handleCancelWhisper}
+          className="shrink-0 gap-1 text-xs text-muted-foreground hover:text-foreground"
+        >
+          <X className="size-3.5" />
+          Cancel
+        </Button>
+      </div>
+      <div className="mt-3 flex items-center gap-2.5">
+        <div className="h-2 flex-1 overflow-hidden rounded-full bg-violet-500/15">
+          <div
+            className="h-full rounded-full bg-violet-600 transition-all duration-300 dark:bg-violet-400"
+            style={{ width: `${Math.max(4, whisperJob.progress)}%` }}
+          />
+        </div>
+        <span className="w-9 text-right font-mono text-xs font-medium text-violet-700 tabular-nums dark:text-violet-300">
+          {whisperJob.progress}%
+        </span>
+      </div>
+    </div>
+  ) : null;
+
+  // Compute dynamic layout classes while keeping ShadowingPlayer at stable tree index 0
+  // so switching between ALL 5 presets never unmounts or interrupts YouTube playback!
+  const studioLayoutClasses = React.useMemo(() => {
+    const { preset, splitRatio, zenTop } = layoutConfig;
+    const isSplit = preset === "split-left" || preset === "split-right";
+    const isRight = preset === "split-right";
+
+    const splitColsLeft: Record<SplitRatio, string> = {
+      compact: "lg:grid-cols-[minmax(320px,35%)_1fr]",
+      balanced: "lg:grid-cols-[minmax(360px,42%)_1fr]",
+      wide: "lg:grid-cols-[minmax(420px,52%)_1fr]",
+    };
+    const splitColsRight: Record<SplitRatio, string> = {
+      compact: "lg:grid-cols-[1fr_minmax(320px,35%)]",
+      balanced: "lg:grid-cols-[1fr_minmax(360px,42%)]",
+      wide: "lg:grid-cols-[1fr_minmax(420px,52%)]",
+    };
+    const theaterVideoWidth: Record<SplitRatio, string> = {
+      compact: "max-w-xl",
+      balanced: "max-w-3xl",
+      wide: "max-w-5xl",
+    };
+
+    if (isSplit) {
+      return {
+        container: `grid grid-cols-1 gap-4 lg:items-start ${
+          isRight ? splitColsRight[splitRatio] : splitColsLeft[splitRatio]
+        }`,
+        playerWrap: `space-y-2.5 lg:sticky lg:top-[72px] ${
+          isRight ? "lg:order-2" : "lg:order-1"
+        }`,
+        transcriptWrap: `min-w-0 ${isRight ? "lg:order-1" : "lg:order-2"}`,
+        playerVariant: "default" as const,
+        viewerHeight: zenTop
+          ? "min-h-[480px] lg:h-[calc(100vh-116px)] lg:min-h-[540px]"
+          : "min-h-[460px] lg:h-[calc(100vh-220px)] lg:min-h-[540px]",
+        showShortcutsHint: true,
+      };
+    }
+
+    if (preset === "theater") {
+      return {
+        container: "flex flex-col gap-4",
+        playerWrap: `mx-auto w-full space-y-2 ${theaterVideoWidth[splitRatio]}`,
+        transcriptWrap: "mx-auto w-full max-w-5xl",
+        playerVariant: "theater" as const,
+        viewerHeight: zenTop
+          ? "h-[54vh] min-h-[380px]"
+          : "h-[48vh] min-h-[360px]",
+        showShortcutsHint: false,
+      };
+    }
+
+    if (preset === "teleprompter") {
+      return {
+        container:
+          "grid grid-cols-1 gap-4 lg:grid-cols-[minmax(320px,36%)_1fr] lg:items-start",
+        playerWrap: "space-y-2.5 lg:sticky lg:top-[72px]",
+        transcriptWrap: "min-w-0",
+        playerVariant: "default" as const,
+        viewerHeight: zenTop
+          ? "min-h-[480px] lg:h-[calc(100vh-116px)] lg:min-h-[520px]"
+          : "min-h-[460px] lg:h-[calc(100vh-220px)] lg:min-h-[500px]",
+        showShortcutsHint: true,
+      };
+    }
+
+    // mini-float
+    return {
+      container: "relative",
+      playerWrap:
+        "fixed right-4 bottom-4 z-40 w-[300px] sm:w-[344px]",
+      transcriptWrap: "mx-auto w-full max-w-5xl pb-56 sm:pb-64",
+      playerVariant: "mini" as const,
+      viewerHeight: zenTop
+        ? "min-h-[540px] lg:h-[calc(100vh-116px)]"
+        : "min-h-[520px] lg:h-[calc(100vh-220px)]",
+      showShortcutsHint: false,
+    };
+  }, [layoutConfig]);
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
@@ -416,8 +899,70 @@ export function StudioApp() {
             </Tabs>
           )}
 
-          {/* Right Controls: API Status + History + Theme */}
+          {/* Right Controls: Layout Customizer + Zen + GPU AI Badge + API Status + History + Theme */}
           <div className="flex items-center gap-1.5 sm:gap-2">
+            {transcript && mode === "studio" && (
+              <>
+                <LayoutCustomizer
+                  config={layoutConfig}
+                  onChange={handleLayoutChange}
+                />
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant={layoutConfig.zenTop ? "secondary" : "outline"}
+                        size="icon-sm"
+                        onClick={() =>
+                          handleLayoutChange({
+                            ...layoutConfig,
+                            zenTop: !layoutConfig.zenTop,
+                          })
+                        }
+                        aria-label={
+                          layoutConfig.zenTop
+                            ? "Exit Zen focus mode"
+                            : "Enter Zen focus mode"
+                        }
+                      />
+                    }
+                  >
+                    {layoutConfig.zenTop ? (
+                      <Minimize2 className="size-3.5" />
+                    ) : (
+                      <Maximize2 className="size-3.5" />
+                    )}
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {layoutConfig.zenTop
+                      ? "Show URL bar, info card & export toolbar"
+                      : "Zen Focus — hide top cards for full-height shadowing"}
+                  </TooltipContent>
+                </Tooltip>
+              </>
+            )}
+
+            {whisperStatus?.available && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <div className="hidden items-center gap-1.5 rounded-full border border-violet-500/30 bg-violet-500/10 px-2.5 py-1 text-[11px] font-medium text-violet-700 lg:flex dark:text-violet-300" />
+                  }
+                >
+                  <Cpu className="size-3" />
+                  <span>
+                    {whisperStatus.device === "cuda" ? "GPU AI" : "CPU AI"}
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>
+                  Local Whisper AI ({whisperStatus.model_name}) ready on{" "}
+                  {whisperStatus.gpu_name || whisperStatus.device.toUpperCase()}{" "}
+                  — no API key required
+                </TooltipContent>
+              </Tooltip>
+            )}
+
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -517,25 +1062,57 @@ export function StudioApp() {
                 activeTrackKey={null}
                 onTrackChange={handleTrackChange}
               />
-              <p className="mt-2.5 text-center text-xs text-muted-foreground">
-                Supports standard YouTube links,{" "}
-                <span className="font-mono">youtu.be</span>,{" "}
-                <span className="font-mono">shorts/</span>, and{" "}
-                <span className="font-mono">live/</span> — prioritizes Manual
-                Captions over Auto-Generated.
-              </p>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
+                <span>
+                  Supports standard YouTube links,{" "}
+                  <span className="font-mono">youtu.be</span>,{" "}
+                  <span className="font-mono">shorts/</span>, and{" "}
+                  <span className="font-mono">live/</span>.
+                </span>
+                {whisperStatus?.available && (
+                  <label className="inline-flex cursor-pointer items-center gap-2 select-none">
+                    <Switch
+                      size="sm"
+                      checked={alwaysEnglish}
+                      onCheckedChange={handleToggleAlwaysEnglish}
+                    />
+                    <span className="inline-flex items-center gap-1 font-medium text-foreground/90">
+                      <Cpu className="size-3 text-violet-600 dark:text-violet-400" />
+                      Always English (Local AI Fallback)
+                    </span>
+                  </label>
+                )}
+              </div>
             </div>
+
+            {whisperProgressCard && (
+              <div className="mt-5">{whisperProgressCard}</div>
+            )}
 
             {errorMessage && (
               <div
                 role="alert"
-                className="mt-5 flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                className="mt-5 flex items-start justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
               >
-                <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                <div className="space-y-0.5">
-                  <p className="font-medium">Could not extract transcript</p>
-                  <p className="text-xs opacity-90">{errorMessage}</p>
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                  <div className="space-y-0.5">
+                    <p className="font-medium">Could not extract transcript</p>
+                    <p className="text-xs opacity-90">{errorMessage}</p>
+                  </div>
                 </div>
+                {whisperStatus?.available && urlInput.trim() && !whisperJob && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => handleManualWhisperTranscribe(urlInput.trim())}
+                    className="shrink-0 gap-1 border-violet-500/40 bg-background text-violet-700 hover:bg-violet-500/10 dark:text-violet-300"
+                  >
+                    <Cpu className="size-3" />
+                    Try AI Audio
+                  </Button>
+                )}
               </div>
             )}
 
@@ -561,9 +1138,10 @@ export function StudioApp() {
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {historyItems.slice(0, 4).map((item) => {
                     const isManual = item.source_type === "manual";
+                    const isWhisper = item.source_type === "whisper_ai";
                     return (
                       <button
-                        key={`${item.video_id}-${item.language}`}
+                        key={`${item.video_id}-${item.language}-${item.source_type}`}
                         type="button"
                         onClick={() => handleSelectHistory(item)}
                         className="flex items-center gap-3 rounded-xl border border-border/80 bg-card p-2.5 text-left transition-colors hover:border-foreground/25 hover:bg-muted/40"
@@ -585,6 +1163,8 @@ export function StudioApp() {
                           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                             {isManual ? (
                               <ShieldCheck className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            ) : isWhisper ? (
+                              <Cpu className="size-3 shrink-0 text-violet-600 dark:text-violet-400" />
                             ) : (
                               <Sparkles className="size-3 shrink-0 text-amber-600 dark:text-amber-400" />
                             )}
@@ -629,68 +1209,144 @@ export function StudioApp() {
         ) : (
           /* Active Transcript & Shadowing Studio View */
           <>
-            <UrlInputBar
-              url={urlInput}
-              onUrlChange={setUrlInput}
-              onSubmit={handleUrlSubmit}
-              isLoading={isLoading}
-              availableTracks={transcript.available_tracks}
-              activeTrackKey={activeTrackKey}
-              onTrackChange={handleTrackChange}
-              compact
-            />
+            {!(mode === "studio" && layoutConfig.zenTop) ? (
+              <>
+                <UrlInputBar
+                  url={urlInput}
+                  onUrlChange={setUrlInput}
+                  onSubmit={handleUrlSubmit}
+                  isLoading={isLoading}
+                  availableTracks={transcript.available_tracks}
+                  activeTrackKey={activeTrackKey}
+                  onTrackChange={handleTrackChange}
+                  compact
+                />
 
-            {/* Mobile Mode Switcher */}
-            <div className="sm:hidden">
-              <Tabs
-                value={mode}
-                onValueChange={(val) => {
-                  if (val === "studio" || val === "reader") {
-                    setMode(val);
+                {whisperProgressCard}
+
+                {isViewingNonEnglish &&
+                  !whisperJob &&
+                  whisperStatus?.available && (
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs">
+                      <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
+                        <AlertCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                        <span>
+                          Showing <strong>{transcript.language_name}</strong> —
+                          YouTube does not provide English captions for this
+                          video.
+                        </span>
+                      </div>
+                      {cachedWhisperTrack ? (
+                        <Button
+                          type="button"
+                          size="xs"
+                          onClick={() =>
+                            handleTrackChange({
+                              code: cachedWhisperTrack.code,
+                              is_generated: true,
+                              source_type: "whisper_ai",
+                            })
+                          }
+                          className="gap-1.5 bg-violet-600 text-white hover:bg-violet-700"
+                        >
+                          <Cpu className="size-3" />
+                          Switch to English (Whisper AI)
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="xs"
+                          onClick={() => handleManualWhisperTranscribe()}
+                          className="gap-1.5 bg-violet-600 text-white hover:bg-violet-700"
+                        >
+                          <Cpu className="size-3" />
+                          Transcribe English (Local{" "}
+                          {whisperStatus.device === "cuda" ? "GPU" : "CPU"})
+                        </Button>
+                      )}
+                    </div>
+                  )}
+
+                {/* Mobile Mode Switcher */}
+                <div className="sm:hidden">
+                  <Tabs
+                    value={mode}
+                    onValueChange={(val) => {
+                      if (val === "studio" || val === "reader") {
+                        setMode(val);
+                      }
+                    }}
+                  >
+                    <TabsList className="grid w-full grid-cols-2">
+                      <TabsTrigger value="studio" className="gap-1.5 text-xs">
+                        <Columns2 className="size-3.5" />
+                        Shadowing Studio
+                      </TabsTrigger>
+                      <TabsTrigger value="reader" className="gap-1.5 text-xs">
+                        <BookOpen className="size-3.5" />
+                        Reader / Copy
+                      </TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                </div>
+
+                {errorMessage && (
+                  <div
+                    role="alert"
+                    className="flex items-center gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+                  >
+                    <AlertCircle className="size-4 shrink-0" />
+                    <span>{errorMessage}</span>
+                  </div>
+                )}
+
+                <VideoMetaCard
+                  transcript={transcript}
+                  isRefreshing={isRefreshing}
+                  onRefresh={handleRefresh}
+                  whisperAvailable={Boolean(whisperStatus?.available)}
+                  isWhisperRunning={Boolean(whisperJob)}
+                  onTranscribeWhisper={() => handleManualWhisperTranscribe()}
+                />
+
+                <ExportToolbar
+                  key={`${transcript.video_id}-${transcript.language}-${transcript.source_type}`}
+                  transcript={transcript}
+                  options={exportOptions}
+                  onOptionsChange={setExportOptions}
+                  loopRange={loopRange}
+                />
+              </>
+            ) : (
+              /* Compact Zen Strip when top cards are hidden */
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/35 px-3 py-1.5 text-xs">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Badge variant="secondary" className="shrink-0 text-[10px]">
+                    {transcript.language_name}
+                  </Badge>
+                  <span className="truncate font-medium text-foreground">
+                    {transcript.title}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() =>
+                    handleLayoutChange({ ...layoutConfig, zenTop: false })
                   }
-                }}
-              >
-                <TabsList className="grid w-full grid-cols-2">
-                  <TabsTrigger value="studio" className="gap-1.5 text-xs">
-                    <Columns2 className="size-3.5" />
-                    Shadowing Studio
-                  </TabsTrigger>
-                  <TabsTrigger value="reader" className="gap-1.5 text-xs">
-                    <BookOpen className="size-3.5" />
-                    Reader / Copy
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
-            </div>
-
-            {errorMessage && (
-              <div
-                role="alert"
-                className="flex items-center gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
-              >
-                <AlertCircle className="size-4 shrink-0" />
-                <span>{errorMessage}</span>
+                  className="shrink-0 gap-1 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <Minimize2 className="size-3" />
+                  Show Top Cards
+                </Button>
               </div>
             )}
 
-            <VideoMetaCard
-              transcript={transcript}
-              isRefreshing={isRefreshing}
-              onRefresh={handleRefresh}
-            />
-
-            <ExportToolbar
-              key={`${transcript.video_id}-${transcript.language}-${transcript.source_type}`}
-              transcript={transcript}
-              options={exportOptions}
-              onOptionsChange={setExportOptions}
-              loopRange={loopRange}
-            />
-
             {mode === "studio" ? (
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(360px,42%)_1fr] lg:items-start">
-                {/* Left Column: Sticky YouTube Shadowing Player */}
-                <div className="space-y-2.5 lg:sticky lg:top-[72px]">
+              <div className={studioLayoutClasses.container}>
+                {/* Child 1 (stable index 0): YouTube Shadowing Player — NEVER unmounts on layout change! */}
+                <div className={studioLayoutClasses.playerWrap}>
                   <ShadowingPlayer
                     ref={playerRef}
                     videoId={transcript.video_id}
@@ -699,41 +1355,63 @@ export function StudioApp() {
                     loopRange={loopRange}
                     onClearLoop={handleClearLoop}
                     onActiveSegmentChange={setActiveSegmentIndex}
+                    variant={studioLayoutClasses.playerVariant}
                   />
-                  <div className="hidden flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground lg:flex">
-                    <span>
-                      Shortcuts:{" "}
-                      <kbd className="rounded border border-border bg-muted px-1 py-0.5 font-mono text-[10px]">
-                        Space
-                      </kbd>{" "}
-                      Play/Pause ·{" "}
-                      <kbd className="rounded border border-border bg-muted px-1 py-0.5 font-mono text-[10px]">
-                        [
-                      </kbd>{" "}
-                      <kbd className="rounded border border-border bg-muted px-1 py-0.5 font-mono text-[10px]">
-                        ]
-                      </kbd>{" "}
-                      ±3s ·{" "}
-                      <kbd className="rounded border border-border bg-muted px-1 py-0.5 font-mono text-[10px]">
-                        /
-                      </kbd>{" "}
-                      Search
-                    </span>
-                    <span>Click any line to jump</span>
-                  </div>
+                  {studioLayoutClasses.showShortcutsHint && (
+                    <div className="hidden flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground lg:flex">
+                      <span>
+                        Shortcuts:{" "}
+                        <kbd className="rounded border border-border bg-muted px-1 py-0.5 font-mono text-[10px]">
+                          Space
+                        </kbd>{" "}
+                        Play/Pause ·{" "}
+                        <kbd className="rounded border border-border bg-muted px-1 py-0.5 font-mono text-[10px]">
+                          [
+                        </kbd>{" "}
+                        <kbd className="rounded border border-border bg-muted px-1 py-0.5 font-mono text-[10px]">
+                          ]
+                        </kbd>{" "}
+                        ±3s ·{" "}
+                        <kbd className="rounded border border-border bg-muted px-1 py-0.5 font-mono text-[10px]">
+                          /
+                        </kbd>{" "}
+                        Search
+                      </span>
+                      <span>Click any line to jump</span>
+                    </div>
+                  )}
                 </div>
 
-                {/* Right Column: Verbatim Synchronized Transcript */}
-                <TranscriptViewer
-                  segments={transcript.segments}
-                  options={exportOptions}
-                  activeSegmentIndex={activeSegmentIndex}
-                  loopRange={loopRange}
-                  onSeek={handleSeek}
-                  onSetLoopA={handleSetLoopA}
-                  onSetLoopB={handleSetLoopB}
-                  searchInputRef={searchInputRef}
-                />
+                {/* Child 2: Transcript or Teleprompter Spotlight */}
+                <div className={studioLayoutClasses.transcriptWrap}>
+                  {layoutConfig.preset === "teleprompter" ? (
+                    <TeleprompterViewer
+                      segments={transcript.segments}
+                      options={exportOptions}
+                      activeSegmentIndex={activeSegmentIndex}
+                      loopRange={loopRange}
+                      fontSize={layoutConfig.fontSize}
+                      heightClass={studioLayoutClasses.viewerHeight}
+                      onSeek={handleSeek}
+                      onSetLoopA={handleSetLoopA}
+                      onSetLoopB={handleSetLoopB}
+                      onLoopSingleLine={handleLoopSingleLine}
+                    />
+                  ) : (
+                    <TranscriptViewer
+                      segments={transcript.segments}
+                      options={exportOptions}
+                      activeSegmentIndex={activeSegmentIndex}
+                      loopRange={loopRange}
+                      fontSize={layoutConfig.fontSize}
+                      heightClass={studioLayoutClasses.viewerHeight}
+                      onSeek={handleSeek}
+                      onSetLoopA={handleSetLoopA}
+                      onSetLoopB={handleSetLoopB}
+                      searchInputRef={searchInputRef}
+                    />
+                  )}
+                </div>
               </div>
             ) : (
               /* Full-width Reader / Copy Mode */
@@ -743,6 +1421,7 @@ export function StudioApp() {
                   options={exportOptions}
                   activeSegmentIndex={activeSegmentIndex}
                   loopRange={loopRange}
+                  fontSize={layoutConfig.fontSize}
                   onSeek={handleSeek}
                   onSetLoopA={handleSetLoopA}
                   onSetLoopB={handleSetLoopB}

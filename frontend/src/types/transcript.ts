@@ -1,9 +1,10 @@
-export type SourceType = "manual" | "auto_generated";
+export type SourceType = "manual" | "auto_generated" | "whisper_ai";
 
 export interface AvailableTrack {
   code: string;
   name: string;
   is_generated: boolean;
+  source_type?: SourceType | null;
 }
 
 export interface TranscriptStats {
@@ -39,7 +40,42 @@ export interface TranscriptRequest {
   url: string;
   lang?: string;
   prefer_manual?: boolean;
+  prefer_source?: SourceType | null;
   force_refresh?: boolean;
+}
+
+export interface WhisperStatusResponse {
+  available: boolean;
+  device: string;
+  compute_type: string;
+  model_name: string;
+  gpu_name: string | null;
+}
+
+export interface WhisperTranscribeRequest {
+  url: string;
+  lang?: string;
+  force_refresh?: boolean;
+}
+
+export type WhisperJobStatus =
+  | "queued"
+  | "downloading_audio"
+  | "loading_model"
+  | "transcribing"
+  | "completed"
+  | "failed";
+
+export interface WhisperJobResponse {
+  job_id: string;
+  video_id: string;
+  status: WhisperJobStatus;
+  progress: number;
+  message: string;
+  device: string | null;
+  model_name: string | null;
+  result: TranscriptResponse | null;
+  error: string | null;
 }
 
 export interface HistoryItem {
@@ -82,3 +118,28 @@ export interface LoopRange {
 }
 
 export type StudioMode = "studio" | "reader";
+
+export type ShadowingLayoutPreset =
+  | "split-left"
+  | "split-right"
+  | "theater"
+  | "teleprompter"
+  | "mini-float";
+
+export type SplitRatio = "compact" | "balanced" | "wide";
+
+export type TranscriptFontSize = "sm" | "md" | "lg" | "xl";
+
+export interface StudioLayoutConfig {
+  preset: ShadowingLayoutPreset;
+  splitRatio: SplitRatio;
+  fontSize: TranscriptFontSize;
+  zenTop: boolean;
+}
+
+export const DEFAULT_LAYOUT_CONFIG: StudioLayoutConfig = {
+  preset: "split-left",
+  splitRatio: "balanced",
+  fontSize: "md",
+  zenTop: false,
+};

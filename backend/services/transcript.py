@@ -70,35 +70,49 @@ def select_track(
     available_tracks: list[TrackInfo],
     lang: str = "en",
     prefer_manual: bool = True,
+    prefer_source: SourceType | None = None,
 ) -> TrackInfo | None:
     """
     Deterministic track selection priority:
+    - If `prefer_source` is explicitly set (e.g. 'whisper_ai'), match that source first.
     - When prefer_manual=True:
         1. Manual caption matching `lang` (e.g., en, en-US, en-GB)
         2. Auto-generated caption matching `lang`
-        3. First available manual track
-        4. First available auto-generated track
+        3. Whisper AI track matching `lang`
+        4. First available manual track
+        5. First available auto-generated track
+        6. First available whisper AI track
     - When prefer_manual=False:
         1. Auto-generated caption matching `lang`
         2. Manual caption matching `lang`
-        3. First available manual track
-        4. First available auto-generated track
+        3. Whisper AI track matching `lang`
+        4. First available manual track
+        5. First available auto-generated track
+        6. First available whisper AI track
     """
     if not available_tracks:
         return None
 
-    manual_tracks = [t for t in available_tracks if not t.is_generated]
-    auto_tracks = [t for t in available_tracks if t.is_generated]
+    manual_tracks = [t for t in available_tracks if t.resolved_source_type() == "manual"]
+    auto_tracks = [t for t in available_tracks if t.resolved_source_type() == "auto_generated"]
+    whisper_tracks = [t for t in available_tracks if t.resolved_source_type() == "whisper_ai"]
+
+    if prefer_source == "whisper_ai":
+        matched_whisper = _match_track_by_lang(whisper_tracks, lang)
+        if matched_whisper is not None:
+            return matched_whisper
 
     if prefer_manual:
         selected = (
             _match_track_by_lang(manual_tracks, lang)
             or _match_track_by_lang(auto_tracks, lang)
+            or _match_track_by_lang(whisper_tracks, lang)
         )
     else:
         selected = (
             _match_track_by_lang(auto_tracks, lang)
             or _match_track_by_lang(manual_tracks, lang)
+            or _match_track_by_lang(whisper_tracks, lang)
         )
 
     if selected is not None:
@@ -108,6 +122,8 @@ def select_track(
         return manual_tracks[0]
     if auto_tracks:
         return auto_tracks[0]
+    if whisper_tracks:
+        return whisper_tracks[0]
     return None
 
 
@@ -119,6 +135,24 @@ def _list_transcripts(video_id: str) -> list[Any]:
     else:
         transcript_list = YouTubeTranscriptApi.list_transcripts(video_id)  # type: ignore[attr-defined]
     return list(transcript_list)
+
+
+def list_available_tracks_safe(video_id: str) -> list[TrackInfo]:
+    """Best-effort list of YouTube caption tracks; returns [] if captions are disabled or unreachable."""
+    try:
+        raw_tracks = _list_transcripts(video_id)
+    except Exception:
+        return []
+    ordered_raw_tracks = sorted(raw_tracks, key=lambda t: bool(t.is_generated))
+    return [
+        TrackInfo(
+            code=str(t.language_code),
+            name=str(t.language),
+            is_generated=bool(t.is_generated),
+            source_type="auto_generated" if bool(t.is_generated) else "manual",
+        )
+        for t in ordered_raw_tracks
+    ]
 
 
 def _snippet_to_segment(snippet: Any) -> TranscriptSegment | None:
@@ -193,6 +227,7 @@ def fetch_transcript(
             code=str(t.language_code),
             name=str(t.language),
             is_generated=bool(t.is_generated),
+            source_type="auto_generated" if bool(t.is_generated) else "manual",
         )
         for t in ordered_raw_tracks
     ]

@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   Clock,
+  Cpu,
   FileText,
   Gauge,
   History,
@@ -105,6 +106,7 @@ export function HistorySidebar({
               filteredItems.map((item) => {
                 const isCurrent = item.video_id === activeVideoId;
                 const isManual = item.source_type === "manual";
+                const isWhisper = item.source_type === "whisper_ai";
                 return (
                   <div
                     key={`${item.video_id}-${item.language}-${item.source_type}`}
@@ -147,15 +149,19 @@ export function HistorySidebar({
                           className={
                             isManual
                               ? "h-4 border-emerald-500/30 bg-emerald-500/10 px-1 text-[10px] text-emerald-700 dark:text-emerald-300"
-                              : "h-4 border-amber-500/30 bg-amber-500/10 px-1 text-[10px] text-amber-700 dark:text-amber-300"
+                              : isWhisper
+                                ? "h-4 border-violet-500/35 bg-violet-500/10 px-1 text-[10px] text-violet-700 dark:text-violet-300"
+                                : "h-4 border-amber-500/30 bg-amber-500/10 px-1 text-[10px] text-amber-700 dark:text-amber-300"
                           }
                         >
                           {isManual ? (
                             <ShieldCheck className="size-2.5" />
+                          ) : isWhisper ? (
+                            <Cpu className="size-2.5" />
                           ) : (
                             <Sparkles className="size-2.5" />
                           )}
-                          {isManual ? "Manual" : "Auto"}
+                          {isManual ? "Manual" : isWhisper ? "AI" : "Auto"}
                         </Badge>
                         <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
                           <FileText className="size-2.5" />
