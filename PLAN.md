@@ -84,35 +84,51 @@ flowchart TD
 
 ## 5. Roadmap Pengembangan
 
-### Phase 1 — Core Web App MVP (Strict Verbatim Extract & Copy)
-- [ ] **URL Input Bar:** Mendukung semua format link YouTube (`watch?v=`, `youtu.be/`, `shorts/`, `live/`, link dengan `&t=` atau `&list=`).
-- [ ] **Smart Track Selection:** Otomatis memilih English Manual terlebih dahulu → English Auto-generated → dropdown untuk pindah ke bahasa/track lain yang tersedia di video.
-- [ ] **Accuracy & Source Badge:** Menampilkan dengan jelas sumber transkrip (`Manual Caption` vs `Auto-Generated`) beserta info video: Judul, Channel, Durasi, Jumlah Baris, Total Kata, dan estimasi **WPM (Words Per Minute)**.
-- [ ] **Verbatim Transcript Viewer:**
+### Phase 1 — Core Web App MVP (Strict Verbatim Extract & Copy) ✅
+- [x] **URL Input Bar:** Mendukung semua format link YouTube (`watch?v=`, `youtu.be/`, `shorts/`, `live/`, link dengan `&t=` atau `&list=`).
+- [x] **Smart Track Selection:** Otomatis memilih English Manual terlebih dahulu → English Auto-generated → dropdown untuk pindah ke bahasa/track lain yang tersedia di video.
+- [x] **Accuracy & Source Badge:** Menampilkan dengan jelas sumber transkrip (`Manual Caption`, `Auto-Generated`, `Whisper AI`) beserta info video: Judul, Channel, Durasi, Jumlah Baris, Total Kata, dan estimasi **WPM (Words Per Minute)**.
+- [x] **Verbatim Transcript Viewer:**
   - Tampilan per baris timestamp persis seperti contoh target (`0:00 ...`).
   - Toggle tampilan: **Dengan Timestamp (Default)** vs **Teks Murni (Tanpa Timestamp)**.
   - Toggle opsional untuk menyertakan header pembuka (`Berikut adalah transkrip lengkap...`) saat copy atau langsung mulai dari `0:00`.
   - Toggle tampil/sembunyikan tag non-ucapan (`[Music]`, `[Applause]`).
-- [ ] **1-Click Copy & Export:**
+- [x] **1-Click Copy & Export:**
   - Tombol **Copy All** (langsung salin plek ketiplek seluruh isi transkrip ke clipboard).
   - Tombol **Copy per Bagian / Range Timestamp** (misal hanya ingin copy menit `0:00` sampai `5:00` untuk 1 sesi latihan).
   - Tombol **Download `.txt` dan `.md`**.
-- [ ] **Local History & Cache:** Daftar video yang pernah diekstrak tersimpan di sidebar/drawer agar bisa dibuka ulang kapan saja untuk latihan rutin.
+- [x] **Local History & Cache:** Daftar video yang pernah diekstrak tersimpan di sidebar/drawer agar bisa dibuka ulang kapan saja untuk latihan rutin.
 
-### Phase 2 — Interactive Shadowing Studio (Belajar Lebih Maksimal)
-- [ ] **Split-Screen Layout:** Player YouTube tersemat di sisi kiri + daftar transkrip verbatim di sisi kanan.
-- [ ] **Click-to-Seek:** Klik baris timestamp mana pun → video langsung melompat tepat ke detik tersebut.
-- [ ] **Auto-Follow Highlight:** Baris yang sedang diucapkan pembicara otomatis tersorot (*highlight*) secara real-time mengikuti player.
-- [ ] **Shadowing Controls:**
+### Phase 2 — Interactive Shadowing Studio (Belajar Lebih Maksimal) ✅
+- [x] **Customizable Shadowing Layouts (5 Preset + Zen Focus):** `Split Left`, `Split Right`, `Theater`, `Teleprompter` (karaoke spotlight + `↑`/`↓` + `Loop This Line`), `Mini Float` (floating corner player + audio-only collapse), rasio split (`Compact`/`Balanced`/`Wide`), ukuran font (`S`/`M`/`L`/`XL`), dan **Zen Focus** — ganti layout tanpa mereset video!
+- [x] **Click-to-Seek:** Klik baris timestamp mana pun → video langsung melompat tepat ke detik tersebut.
+- [x] **Auto-Follow Highlight:** Baris yang sedang diucapkan pembicara otomatis tersorot (*highlight*) secara real-time mengikuti player.
+- [x] **Shadowing Controls:**
   - Tombol cepat kecepatan putar: `0.75x`, `0.85x`, `1.0x`, `1.15x`, `1.25x`.
   - **A-B Loop:** Pilih baris awal (A) dan baris akhir (B) untuk mengulang-ulang potongan kalimat yang sama otomatis sampai pelafalan fasih.
   - **Search In Transcript:** Cari kata/kalimat tertentu langsung di dalam transkrip panjang.
 
-### Phase 3 — High-Accuracy Audio Fallback (Whisper STT)
-- [ ] Ekstrak audio asli video via `yt-dlp` untuk:
-  1. Video yang tidak menyediakan subtitle sama sekali.
-  2. Tombol **"High-Accuracy Audio Transcribe"** saat auto-caption YouTube kurang presisi.
-- [ ] Integrasi **Whisper** (bisa pilih lokal `faster-whisper` gratis di PC atau API cepat seperti Groq Whisper) yang menghasilkan transkrip verbatim langsung dari suara pembicara dengan timestamp akurat.
+### Phase 3 — High-Accuracy Audio Fallback (Local GPU Whisper STT) ✅
+- [x] Ekstrak audio asli video via `yt-dlp` (dengan `js_runtimes: node/deno` + `ejs:github`) + decode 16 kHz via `ffmpeg` untuk:
+  1. Video yang tidak menyediakan subtitle English (hanya bahasa lain seperti Indo/Spanyol pada video musik/Nightcore) atau CC dimatikan.
+  2. Tombol manual **"AI English"** kapan saja di kartu video.
+- [x] Integrasi lokal **`faster-whisper`** dengan akselerasi **NVIDIA CUDA GPU** (`int8_float16`, teruji di RTX 3050 4GB) + auto-fallback CPU, toggle **Always English (Local AI Fallback)**, background job polling progress `0%–100%`, dan cache lokal `{video_id}__en__whisper_ai.json`.
+
+### Phase 4 — Ongoing Features & Next Execution (Cloudflare Production Backend) 🚧
+Status saat ini: Frontend + Cloudflare Worker + KV Cache sudah live di `https://yt-transcript.ext-ompe.workers.dev`, tetapi request langsung dari IP datacenter Cloudflare ke YouTube terkena proteksi anti-bot YouTube (`Sign in to confirm you're not a bot` / HTTP 429), dan local RTX 3050 Whisper AI tidak bisa berjalan di V8 isolate Cloudflare.
+
+**Rencana Eksekusi Berikutnya (Next Execution):**
+- [ ] **Cloudflare Tunnel (`cloudflared`) ke Backend FastAPI Lokal:**
+  - Tambahkan env/secret `BACKEND_ORIGIN` di Cloudflare Worker (`worker/index.ts`) agar `/api/*` di `https://yt-transcript.ext-ompe.workers.dev` bisa langsung mem-proxy ke backend FastAPI lokal (via `cloudflared tunnel`) ketika aktif.
+  - Memungkinkan akses dari HP/perangkat lain lewat URL live `workers.dev` sekaligus tetap menggunakan IP residential (bebas blokir bot YouTube) dan akselerasi GPU **RTX 3050 Whisper AI**.
+  - Update CORS di `backend/main.py` untuk mengizinkan origin `https://yt-transcript.ext-ompe.workers.dev` + opsi script `start.ps1 -Tunnel` agar start backend + tunnel cukup 1 perintah.
+- [ ] **Custom Backend URL Setting (Opsional di UI):**
+  - Pengaturan kecil di UI web live untuk memilih/mengisi custom backend endpoint (jika user self-host backend di VPS/tunnel pribadi) dengan penyimpanan di `localStorage`.
+- [ ] **Cloud Whisper / Alternative Backend (Opsional untuk 24/7 Tanpa PC Nyala):**
+  - Evaluasi opsi backend 24/7 (VPS residential / proxy legal + Groq Whisper API `whisper-large-v3-turbo` opsional) bila ingin link live jalan penuh meski PC lokal mati.
+- [ ] **Enhancement Shadowing & Musik (Backlog):**
+  - Pilihan model Whisper langsung dari UI (`small.en` cepat vs `medium.en` / `large-v3-turbo` lebih akurat).
+  - Opsional lookup synced lyrics (`LRCLIB`) khusus lagu non-Nightcore.
 
 ---
 
@@ -217,7 +233,8 @@ Mengelola daftar transkrip yang sudah pernah disimpan di cache lokal.
 
 ---
 
-## 9. Status Siap Eksekusi
-- **Bentuk Aplikasi:** Web App (**Next.js App Router + TypeScript + Tailwind CSS + shadcn/ui** + **Python FastAPI**).
+## 9. Status Proyek Saat Ini
+- **Bentuk Aplikasi:** Web App (**Next.js App Router + TypeScript + Tailwind CSS + shadcn/ui** + **Python FastAPI** + **Cloudflare Workers**).
 - **Kebijakan Akurasi:** **Strict Verbatim (0% Perubahan Kata)** — tidak ada LLM yang menulis ulang teks.
-- **Tahap Pertama yang Akan Dibangun:** **Phase 1 (Core MVP)** terlebih dahulu, lalu bisa langsung lanjut ke **Phase 2 (Shadowing Studio)** dan **Phase 3 (Whisper High-Accuracy Audio)** jika sudah oke.
+- **Selesai:** Phase 1 (Core MVP), Phase 2 (Interactive Shadowing Studio + 5 Customizable Layouts & Zen Focus), dan Phase 3 (Local GPU Whisper AI English Fallback).
+- **Ongoing / Next Execution:** Phase 4 — Menghubungkan live Cloudflare deployment (`https://yt-transcript.ext-ompe.workers.dev`) ke backend FastAPI lokal via **Cloudflare Tunnel (`cloudflared` + `BACKEND_ORIGIN`)** agar bebas blokir anti-bot IP datacenter YouTube dan mendukung GPU Whisper AI secara remote.

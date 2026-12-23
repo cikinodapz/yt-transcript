@@ -20,9 +20,25 @@ Web app untuk mengekstrak transkrip YouTube **100% strict verbatim** (0% perubah
 - **Local Cache & History:** Transkrip tersimpan lokal di `backend/cache/` agar akses ulang instan tanpa kena rate-limit YouTube, lengkap dengan drawer **History** (buka ulang / hapus).
 
 ### Phase 2 — Interactive Shadowing Studio
-- **Split-Screen Studio & Reader Mode:** Pindah cepat antara tampilan *Shadowing Studio* (player + transkrip sinkron) dan *Reader / Copy Mode* (lebar penuh).
+- **Customizable Shadowing Layouts (5 Preset + Zen Focus):** Pindah instan tanpa mereset playback YouTube antara **Split Left**, **Split Right**, **Theater**, **Teleprompter** (spotlight ala karaoke + `Loop This Line` + navigasi `↑`/`↓`), dan **Mini Float** (floating corner player + collapse audio-only), lengkap dengan atur rasio video (`Compact`/`Balanced`/`Wide`), ukuran font (`S`/`M`/`L`/`XL`), dan **Zen Focus**.
 - **YouTube IFrame Player Integration:** Click-to-seek pada baris mana pun, tombol `-3s` / `Play` / `+3s`, dan auto-follow highlight real-time.
 - **Shadowing Controls:** Preset kecepatan (`0.75x`, `0.85x`, `1.0x`, `1.15x`, `1.25x`), **A–B Loop** otomatis antar kalimat, **Search in Transcript** dengan highlight & lompat hasil, serta keyboard shortcuts (`Space`, `[`, `]`, `/`).
+
+### Phase 3 — Local GPU Whisper AI (Always-English Fallback)
+- **Tanpa API Key (100% Lokal):** Otomatis mengekstrak audio via `yt-dlp` + `ffmpeg` lalu mentranskrip ke English dengan **`faster-whisper`** (CUDA GPU `int8_float16`, fallback otomatis ke CPU) saat video tidak punya subtitle English (misal video musik/Nightcore atau CC mati).
+- **Live Progress & Cache:** Polling progress real-time `0%–100%`, toggle **Always English (Local AI Fallback)**, tombol manual **AI English**, serta cache lokal otomatis (`{video_id}__en__whisper_ai.json`).
+
+---
+
+## Ongoing Features / Next Execution 🚧
+Detail lengkap ada di [PLAN.md](./PLAN.md#phase-4--ongoing-features--next-execution-cloudflare-production-backend-).
+
+- **Cloudflare Live Deployment (`https://yt-transcript.ext-ompe.workers.dev`) — Next Step:**
+  - Frontend + Cloudflare Worker + KV Cache sudah live, namun YouTube memblokir request ekstraksi langsung dari IP datacenter Cloudflare (`Sign in to confirm you're not a bot`) dan local GPU Whisper AI membutuhkan backend Python+GPU.
+  - **Next Execution:**
+    - [ ] Hubungkan Cloudflare Worker (`worker/index.ts`) ke backend FastAPI lokal melalui **Cloudflare Tunnel (`cloudflared`)** + env `BACKEND_ORIGIN` & opsi `.\start.ps1 -Tunnel` agar link live `workers.dev` bebas blokir bot YouTube dan ikut memakai GPU Whisper AI.
+    - [ ] Tambah opsi **Custom Backend URL** di UI (tersimpan di `localStorage`) + izinkan origin `https://yt-transcript.ext-ompe.workers.dev` di CORS `backend/main.py`.
+    - [ ] *(Opsional)* Selector model Whisper di UI (`small.en` / `medium.en` / `large-v3-turbo`) & integrasi synced lyrics (`LRCLIB`) untuk video musik standar.
 
 ---
 
