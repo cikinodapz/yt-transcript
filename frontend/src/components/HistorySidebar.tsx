@@ -24,7 +24,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import type { HistoryItem } from "@/types/transcript";
 import { formatDuration, formatRelativeTime } from "@/lib/format";
 
@@ -68,9 +67,9 @@ export function HistorySidebar({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="flex w-full flex-col gap-0 p-0 sm:max-w-md"
+        className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
       >
-        <SheetHeader className="border-b border-border/80 px-4 py-4">
+        <SheetHeader className="shrink-0 border-b border-border/80 px-4 py-4">
           <div className="flex items-center gap-2">
             <History aria-hidden="true" className="size-4 text-muted-foreground" />
             <SheetTitle>Cached history</SheetTitle>
@@ -99,7 +98,7 @@ export function HistorySidebar({
           )}
         </SheetHeader>
 
-        <ScrollArea className="flex-1">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <div className="space-y-2 p-3">
             {error && (
               <div
@@ -248,7 +247,7 @@ export function HistorySidebar({
               })
             )}
           </div>
-        </ScrollArea>
+        </div>
       </SheetContent>
     </Sheet>
   );
