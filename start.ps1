@@ -24,6 +24,14 @@
     When used with -Tunnel, start cloudflared and display the tunnel URL without
     running `wrangler secret put BACKEND_ORIGIN`.
 
+.PARAMETER AutoRestart
+    Keep running resiliently in the background: wait for internet on boot, and
+    automatically restart FastAPI or cloudflared (re-syncing BACKEND_ORIGIN) if
+    either process drops after sleep/network changes.
+
+.PARAMETER LogFile
+    Optional path to append timestamped status logs (used by autostart.ps1).
+
 .PARAMETER Port
     Local port for FastAPI backend (default: 8000).
 #>
@@ -33,6 +41,8 @@ param(
     [switch]$Tunnel,
     [switch]$BackendOnly,
     [switch]$SkipWorkerSync,
+    [switch]$AutoRestart,
+    [string]$LogFile = "",
     [int]$Port = 8000
 )
 
@@ -44,6 +54,31 @@ $FrontendDir = Join-Path $RootDir "frontend"
 $UvicornExe = Join-Path $BackendDir ".venv\Scripts\uvicorn.exe"
 $NodeModules = Join-Path $FrontendDir "node_modules"
 $LiveWorkerUrl = "https://yt-transcript.ext-ompe.workers.dev"
+
+function Write-StudioLog {
+    param(
+        [string]$Message,
+        [ConsoleColor]$Color = [ConsoleColor]::Gray
+    )
+    Write-Host $Message -ForegroundColor $Color
+    if ($LogFile) {
+        try {
+            $logDir = Split-Path -Parent $LogFile
+            if ($logDir -and -not (Test-Path $logDir)) {
+                New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+            }
+            if ((Test-Path $LogFile) -and ((Get-Item $LogFile).Length -gt 524288)) {
+                $tail = Get-Content -Path $LogFile -Tail 200 -ErrorAction SilentlyContinue
+                Set-Content -Path $LogFile -Value $tail -Encoding UTF8
+            }
+            $stamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+            Add-Content -Path $LogFile -Value "[$stamp] $Message" -Encoding UTF8
+        }
+        catch {
+            # Ignore file lock/logging errors so runner never crashes
+        }
+    }
+}
 
 function Resolve-CloudflaredExe {
     $cmd = Get-Command cloudflared -ErrorAction SilentlyContinue
@@ -113,6 +148,30 @@ function Wait-ForBackendHealth {
     return $false
 }
 
+function Wait-ForInternet {
+    param(
+        [int]$TimeoutSeconds = 120
+    )
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $notified = $false
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $resp = Invoke-WebRequest -Uri "https://api.cloudflare.com/client/v4/ips" -TimeoutSec 4 -UseBasicParsing -ErrorAction Stop
+            if ($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 500) {
+                return $true
+            }
+        }
+        catch {
+            if (-not $notified) {
+                Write-StudioLog "[tunnel]   Waiting for internet connection..." Yellow
+                $notified = $true
+            }
+            Start-Sleep -Seconds 3
+        }
+    }
+    return $false
+}
+
 function Wait-ForTunnelUrl {
     param(
         [string[]]$LogFiles,
@@ -148,11 +207,11 @@ function Sync-WorkerBackendOrigin {
         $npxCmd = Get-Command npx -ErrorAction SilentlyContinue
     }
     if (-not $npxCmd) {
-        Write-Warning "[tunnel] 'npx' not found; cannot auto-sync BACKEND_ORIGIN to Cloudflare Worker."
+        Write-StudioLog "[tunnel]   'npx' not found; cannot auto-sync BACKEND_ORIGIN to Cloudflare Worker." Yellow
         return $false
     }
 
-    Write-Host "[tunnel]   Syncing BACKEND_ORIGIN to Cloudflare Worker..." -ForegroundColor Cyan
+    Write-StudioLog "[tunnel]   Syncing BACKEND_ORIGIN to Cloudflare Worker..." Cyan
     Push-Location $WorkingDir
     try {
         $prevPref = $ErrorActionPreference
@@ -165,15 +224,113 @@ function Sync-WorkerBackendOrigin {
             $ErrorActionPreference = $prevPref
         }
         if ($exitCode -eq 0) {
-            Write-Host "[tunnel]   Cloudflare Worker BACKEND_ORIGIN updated!" -ForegroundColor Green
+            Write-StudioLog "[tunnel]   Cloudflare Worker BACKEND_ORIGIN updated!" Green
             return $true
         }
-        Write-Warning "[tunnel]   Failed to sync BACKEND_ORIGIN (exit code $exitCode)."
-        $output | ForEach-Object { Write-Host "           $_" -ForegroundColor DarkYellow }
+        Write-StudioLog "[tunnel]   Failed to sync BACKEND_ORIGIN (exit code $exitCode)." Yellow
+        $output | ForEach-Object { Write-StudioLog "           $_" DarkYellow }
         return $false
     }
     finally {
         Pop-Location
+    }
+}
+
+function Start-LocalBackend {
+    param(
+        [int]$TargetPort
+    )
+    $existingListener = Get-PortListenerInfo -TargetPort $TargetPort
+    if ($existingListener) {
+        $isOwnBackend = ($existingListener.CommandLine -like "*yt-transcript*uvicorn*") -and (Test-BackendHealth -TargetPort $TargetPort)
+        if ($isOwnBackend) {
+            Write-StudioLog "[backend]  Reusing already-running Verbatim FastAPI server on http://127.0.0.1:$TargetPort (PID $($existingListener.PID))." Yellow
+            return @{ Process = $null; Reused = $true }
+        }
+        throw "Port $TargetPort is already in use by '$($existingListener.Name)' (PID $($existingListener.PID)). Stop it or pass -Port 8001."
+    }
+
+    Write-StudioLog "[backend]  Starting FastAPI on http://127.0.0.1:$TargetPort ..." Gray
+    $proc = Start-Process -FilePath $UvicornExe `
+        -ArgumentList "main:app", "--host", "127.0.0.1", "--port", "$TargetPort" `
+        -WorkingDirectory $BackendDir `
+        -WindowStyle Hidden `
+        -PassThru
+
+    Write-StudioLog "[backend]  Waiting for FastAPI health check..." Gray
+    if (-not (Wait-ForBackendHealth -TargetPort $TargetPort -Process $proc -TimeoutSeconds 20)) {
+        if ($proc.HasExited) {
+            throw "FastAPI exited prematurely with code $($proc.ExitCode)."
+        }
+        Write-StudioLog "[backend]  FastAPI did not respond to /api/health within 20s; continuing anyway." Yellow
+    }
+
+    return @{ Process = $proc; Reused = $false }
+}
+
+function Start-CloudflareQuickTunnel {
+    param(
+        [string]$ExePath,
+        [int]$TargetPort,
+        [string]$WorkingDir,
+        [switch]$NoSync
+    )
+    if (-not (Wait-ForInternet -TimeoutSeconds 120)) {
+        throw "Internet connection unavailable after waiting 120s."
+    }
+
+    $logStamp = [Guid]::NewGuid().ToString("N").Substring(0, 8)
+    $outLog = Join-Path $env:TEMP "yt-transcript-tunnel-$logStamp.out.log"
+    $errLog = Join-Path $env:TEMP "yt-transcript-tunnel-$logStamp.err.log"
+
+    Write-StudioLog "[tunnel]   Starting Cloudflare Quick Tunnel -> http://127.0.0.1:$TargetPort ..." Gray
+    $proc = Start-Process -FilePath $ExePath `
+        -ArgumentList "tunnel", "--url", "http://127.0.0.1:$TargetPort", "--no-autoupdate" `
+        -WorkingDirectory $WorkingDir `
+        -RedirectStandardOutput $outLog `
+        -RedirectStandardError $errLog `
+        -WindowStyle Hidden `
+        -PassThru
+
+    $tunnelUrl = Wait-ForTunnelUrl -LogFiles @($errLog, $outLog) -Process $proc -TimeoutSeconds 30
+    if (-not $tunnelUrl) {
+        Write-StudioLog "[tunnel]   Could not detect trycloudflare.com URL within 30s." Yellow
+        if (Test-Path $errLog) {
+            Get-Content -Path $errLog -Tail 15 | ForEach-Object {
+                Write-StudioLog "           $_" DarkYellow
+            }
+        }
+        if ($proc -and -not $proc.HasExited) {
+            & taskkill.exe /PID $proc.Id /T /F 2>$null | Out-Null
+        }
+        Remove-Item -Path $outLog, $errLog -Force -ErrorAction SilentlyContinue
+        throw "Cloudflare Tunnel failed to initialize."
+    }
+
+    Write-StudioLog "[tunnel]   Tunnel active: $tunnelUrl" Green
+
+    if (-not $NoSync) {
+        $synced = Sync-WorkerBackendOrigin -OriginUrl $tunnelUrl -WorkingDir $WorkingDir
+        if ($synced) {
+            Write-StudioLog "" Green
+            Write-StudioLog "==========================================================" Green
+            Write-StudioLog "  READY! Open on any device: $LiveWorkerUrl" Green
+            Write-StudioLog "  Tunnel Origin            : $tunnelUrl" Cyan
+            Write-StudioLog "  Local GPU Whisper AI     : ENABLED via tunnel" Green
+            Write-StudioLog "==========================================================" Green
+            Write-StudioLog "" Green
+        }
+    }
+    else {
+        Write-StudioLog "[tunnel]   Skipped Worker secret sync (-SkipWorkerSync)." Yellow
+        Write-StudioLog "           Run manually: echo $tunnelUrl | npx wrangler secret put BACKEND_ORIGIN" DarkGray
+    }
+
+    return @{
+        Process = $proc
+        Url     = $tunnelUrl
+        OutLog  = $outLog
+        ErrLog  = $errLog
     }
 }
 
@@ -214,22 +371,25 @@ $modeLabel = if ($BackendOnly) {
 if ($Tunnel) {
     $modeLabel = "$modeLabel + Cloudflare Tunnel"
 }
+if ($AutoRestart) {
+    $modeLabel = "$modeLabel (AutoRestart)"
+}
 
-Write-Host ""
-Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "  Verbatim - YouTube Transcript & English Shadowing Studio" -ForegroundColor Cyan
-Write-Host "==========================================================" -ForegroundColor Cyan
+Write-StudioLog "" Cyan
+Write-StudioLog "==========================================================" Cyan
+Write-StudioLog "  Verbatim - YouTube Transcript & English Shadowing Studio" Cyan
+Write-StudioLog "==========================================================" Cyan
 if (-not $BackendOnly) {
-    Write-Host "  Local App : http://localhost:3000" -ForegroundColor Green
+    Write-StudioLog "  Local App : http://localhost:3000" Green
 }
-Write-Host "  API Docs  : http://127.0.0.1:$Port/docs" -ForegroundColor Green
+Write-StudioLog "  API Docs  : http://127.0.0.1:$Port/docs" Green
 if ($Tunnel) {
-    Write-Host "  Live App  : $LiveWorkerUrl" -ForegroundColor Magenta
+    Write-StudioLog "  Live App  : $LiveWorkerUrl" Magenta
 }
-Write-Host "  Mode      : $modeLabel" -ForegroundColor Yellow
-Write-Host "  Press Ctrl+C to stop all processes cleanly." -ForegroundColor DarkGray
-Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host ""
+Write-StudioLog "  Mode      : $modeLabel" Yellow
+Write-StudioLog "  Press Ctrl+C to stop all processes cleanly." DarkGray
+Write-StudioLog "==========================================================" Cyan
+Write-StudioLog "" Cyan
 
 $backendProc = $null
 $reusedBackend = $false
@@ -239,28 +399,12 @@ $tunnelOutLog = $null
 $tunnelErrLog = $null
 
 try {
-    $existingListener = Get-PortListenerInfo -TargetPort $Port
-    if ($existingListener) {
-        $isOwnBackend = ($existingListener.CommandLine -like "*yt-transcript*uvicorn*") -and (Test-BackendHealth -TargetPort $Port)
-        if ($isOwnBackend) {
-            $reusedBackend = $true
-            Write-Host "[backend]  Reusing already-running Verbatim FastAPI server on http://127.0.0.1:$Port (PID $($existingListener.PID))." -ForegroundColor Yellow
-        }
-        else {
-            throw "Port $Port is already in use by '$($existingListener.Name)' (PID $($existingListener.PID)). Stop it or pass -Port 8001."
-        }
-    }
-    else {
-        Write-Host "[backend]  Starting FastAPI on http://127.0.0.1:$Port ..." -ForegroundColor Gray
-        $backendProc = Start-Process -FilePath $UvicornExe `
-            -ArgumentList "main:app", "--host", "127.0.0.1", "--port", "$Port" `
-            -WorkingDirectory $BackendDir `
-            -NoNewWindow `
-            -PassThru
-    }
+    $backendState = Start-LocalBackend -TargetPort $Port
+    $backendProc = $backendState.Process
+    $reusedBackend = $backendState.Reused
 
     if (-not $BackendOnly) {
-        Write-Host "[frontend] Starting Next.js ($npmCmd) on http://localhost:3000 ..." -ForegroundColor Gray
+        Write-StudioLog "[frontend] Starting Next.js ($npmCmd) on http://localhost:3000 ..." Gray
         $frontendProc = Start-Process -FilePath "cmd.exe" `
             -ArgumentList "/c", "npm run $npmCmd" `
             -WorkingDirectory $FrontendDir `
@@ -269,85 +413,86 @@ try {
     }
 
     if ($Tunnel) {
-        if (-not $reusedBackend) {
-            Write-Host "[backend]  Waiting for FastAPI health check..." -ForegroundColor Gray
-            if (-not (Wait-ForBackendHealth -TargetPort $Port -Process $backendProc -TimeoutSeconds 20)) {
-                if ($backendProc -and $backendProc.HasExited) {
-                    throw "FastAPI exited prematurely with code $($backendProc.ExitCode)."
+        while ($true) {
+            try {
+                $tunnelState = Start-CloudflareQuickTunnel -ExePath $CloudflaredExe -TargetPort $Port -WorkingDir $RootDir -NoSync:$SkipWorkerSync
+                $tunnelProc = $tunnelState.Process
+                $tunnelOutLog = $tunnelState.OutLog
+                $tunnelErrLog = $tunnelState.ErrLog
+                break
+            }
+            catch {
+                if (-not $AutoRestart) {
+                    throw
                 }
-                Write-Warning "[backend]  FastAPI did not respond to /api/health within 20s; continuing tunnel startup anyway."
+                Write-StudioLog "[tunnel]   Startup error: $($_.Exception.Message). Retrying in 10s..." Yellow
+                Start-Sleep -Seconds 10
             }
-        }
-
-        $logStamp = [Guid]::NewGuid().ToString("N").Substring(0, 8)
-        $tunnelOutLog = Join-Path $env:TEMP "yt-transcript-tunnel-$logStamp.out.log"
-        $tunnelErrLog = Join-Path $env:TEMP "yt-transcript-tunnel-$logStamp.err.log"
-
-        Write-Host "[tunnel]   Starting Cloudflare Quick Tunnel -> http://127.0.0.1:$Port ..." -ForegroundColor Gray
-        $tunnelProc = Start-Process -FilePath $CloudflaredExe `
-            -ArgumentList "tunnel", "--url", "http://127.0.0.1:$Port", "--no-autoupdate" `
-            -WorkingDirectory $RootDir `
-            -RedirectStandardOutput $tunnelOutLog `
-            -RedirectStandardError $tunnelErrLog `
-            -WindowStyle Hidden `
-            -PassThru
-
-        $tunnelUrl = Wait-ForTunnelUrl -LogFiles @($tunnelErrLog, $tunnelOutLog) -Process $tunnelProc -TimeoutSeconds 30
-        if (-not $tunnelUrl) {
-            Write-Warning "[tunnel]   Could not detect trycloudflare.com URL within 30s."
-            if (Test-Path $tunnelErrLog) {
-                Get-Content -Path $tunnelErrLog -Tail 15 | ForEach-Object {
-                    Write-Host "           $_" -ForegroundColor DarkYellow
-                }
-            }
-            throw "Cloudflare Tunnel failed to initialize."
-        }
-
-        Write-Host "[tunnel]   Tunnel active: $tunnelUrl" -ForegroundColor Green
-
-        if (-not $SkipWorkerSync) {
-            $synced = Sync-WorkerBackendOrigin -OriginUrl $tunnelUrl -WorkingDir $RootDir
-            if ($synced) {
-                Write-Host ""
-                Write-Host "==========================================================" -ForegroundColor Green
-                Write-Host "  READY! Open on any device: $LiveWorkerUrl" -ForegroundColor Green
-                Write-Host "  Tunnel Origin            : $tunnelUrl" -ForegroundColor Cyan
-                Write-Host "  Local GPU Whisper AI     : ENABLED via tunnel" -ForegroundColor Green
-                Write-Host "==========================================================" -ForegroundColor Green
-                Write-Host ""
-            }
-        }
-        else {
-            Write-Host "[tunnel]   Skipped Worker secret sync (-SkipWorkerSync)." -ForegroundColor Yellow
-            Write-Host "           Run manually: echo $tunnelUrl | npx wrangler secret put BACKEND_ORIGIN" -ForegroundColor DarkGray
         }
     }
 
     while ($true) {
         if ($backendProc -and $backendProc.HasExited) {
-            Write-Warning "[backend] FastAPI process exited with code $($backendProc.ExitCode)."
-            break
+            Write-StudioLog "[backend]  FastAPI process exited with code $($backendProc.ExitCode)." Yellow
+            if (-not $AutoRestart) {
+                break
+            }
+            Start-Sleep -Seconds 3
+            try {
+                $backendState = Start-LocalBackend -TargetPort $Port
+                $backendProc = $backendState.Process
+                $reusedBackend = $backendState.Reused
+            }
+            catch {
+                Write-StudioLog "[backend]  Restart failed: $($_.Exception.Message). Retrying in 5s..." Yellow
+                Start-Sleep -Seconds 5
+            }
         }
+
         if ($frontendProc -and $frontendProc.HasExited) {
-            Write-Warning "[frontend] Next.js process exited with code $($frontendProc.ExitCode)."
+            Write-StudioLog "[frontend] Next.js process exited with code $($frontendProc.ExitCode)." Yellow
             break
         }
+
         if ($tunnelProc -and $tunnelProc.HasExited) {
-            Write-Warning "[tunnel] cloudflared process exited with code $($tunnelProc.ExitCode)."
-            break
+            Write-StudioLog "[tunnel]   cloudflared process exited with code $($tunnelProc.ExitCode)." Yellow
+            foreach ($logFile in @($tunnelOutLog, $tunnelErrLog)) {
+                if ($logFile -and (Test-Path $logFile)) {
+                    Remove-Item -Path $logFile -Force -ErrorAction SilentlyContinue
+                }
+            }
+            $tunnelProc = $null
+            $tunnelOutLog = $null
+            $tunnelErrLog = $null
+
+            if (-not $AutoRestart) {
+                break
+            }
+
+            Start-Sleep -Seconds 5
+            try {
+                $tunnelState = Start-CloudflareQuickTunnel -ExePath $CloudflaredExe -TargetPort $Port -WorkingDir $RootDir -NoSync:$SkipWorkerSync
+                $tunnelProc = $tunnelState.Process
+                $tunnelOutLog = $tunnelState.OutLog
+                $tunnelErrLog = $tunnelState.ErrLog
+            }
+            catch {
+                Write-StudioLog "[tunnel]   Tunnel restart failed: $($_.Exception.Message). Retrying in 10s..." Yellow
+                Start-Sleep -Seconds 10
+            }
         }
+
         Start-Sleep -Milliseconds 500
     }
 }
 finally {
-    Write-Host ""
-    Write-Host "Stopping servers..." -ForegroundColor Yellow
+    Write-StudioLog "" Yellow
+    Write-StudioLog "Stopping servers..." Yellow
 
     if ($tunnelProc -and -not $tunnelProc.HasExited) {
         & taskkill.exe /PID $tunnelProc.Id /T /F 2>$null | Out-Null
     }
     if ($frontendProc -and -not $frontendProc.HasExited) {
-        # Kill entire process tree spawned by cmd.exe / npm
         & taskkill.exe /PID $frontendProc.Id /T /F 2>$null | Out-Null
     }
     if ($backendProc -and -not $backendProc.HasExited) {
@@ -360,5 +505,5 @@ finally {
         }
     }
 
-    Write-Host "All servers stopped." -ForegroundColor Green
+    Write-StudioLog "All servers stopped." Green
 }

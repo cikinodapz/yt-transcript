@@ -83,6 +83,12 @@ Jika hanya ingin menyalakan backend FastAPI + Cloudflare Tunnel tanpa Next.js lo
 ```powershell
 .\start.ps1 -Tunnel -BackendOnly
 ```
+Untuk menyalakan backend + tunnel **otomatis tiap login Windows** (silent di background, aman saat baterai, auto-reconnect setelah sleep):
+```powershell
+.\autostart.ps1 -Install    # Pasang & langsung jalankan auto-start
+.\autostart.ps1 -Status     # Cek status task, FastAPI lokal, live tunnel, & log terbaru
+.\autostart.ps1 -Uninstall  # Hapus auto-start & hentikan tunnel background
+```
 
 Akses aplikasi:
 - **Web App:** `http://localhost:3000`
