@@ -174,14 +174,20 @@ export function LayoutCustomizer({ config, onChange }: LayoutCustomizerProps) {
             type="button"
             variant="outline"
             size="sm"
-            className="gap-1.5"
+            className="h-10 gap-1.5 px-3 sm:h-8 sm:px-2.5"
             aria-label="Customize shadowing layout"
           />
         }
       >
-        <LayoutPanelLeft className="size-3.5 text-muted-foreground" />
+        <LayoutPanelLeft
+          aria-hidden="true"
+          className="size-3.5 text-muted-foreground"
+        />
         <span className="hidden sm:inline">{activePreset.label}</span>
-        <SlidersHorizontal className="size-3 text-muted-foreground" />
+        <SlidersHorizontal
+          aria-hidden="true"
+          className="size-3 text-muted-foreground"
+        />
       </PopoverPrimitive.Trigger>
 
       <PopoverPrimitive.Portal>
@@ -191,14 +197,14 @@ export function LayoutCustomizer({ config, onChange }: LayoutCustomizerProps) {
           sideOffset={8}
           className="isolate z-50"
         >
-          <PopoverPrimitive.Popup className="z-50 w-[332px] origin-(--transform-origin) rounded-xl border border-border bg-popover p-3.5 text-popover-foreground shadow-lg outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
+          <PopoverPrimitive.Popup className="z-50 w-[min(332px,calc(100vw-1.5rem))] origin-(--transform-origin) rounded-xl border border-border bg-popover p-3.5 text-popover-foreground shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
             <div className="flex items-center justify-between pb-2.5">
               <div>
                 <p className="text-xs font-semibold text-foreground">
-                  Shadowing Layout
+                  Shadowing layout
                 </p>
                 <p className="text-[11px] text-muted-foreground">
-                  Switch anytime — video keeps playing seamlessly
+                  Switch layouts anytime while the video keeps playing
                 </p>
               </div>
               {!isDefault && (
@@ -209,7 +215,7 @@ export function LayoutCustomizer({ config, onChange }: LayoutCustomizerProps) {
                   onClick={() => onChange(DEFAULT_LAYOUT_CONFIG)}
                   className="gap-1 text-[11px] text-muted-foreground hover:text-foreground"
                 >
-                  <RotateCcw className="size-3" />
+                  <RotateCcw aria-hidden="true" className="size-3" />
                   Reset
                 </Button>
               )}
@@ -228,10 +234,10 @@ export function LayoutCustomizer({ config, onChange }: LayoutCustomizerProps) {
                     type="button"
                     onClick={() => onChange({ ...config, preset: opt.id })}
                     className={[
-                      "group relative flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors",
+                      "group relative flex min-h-12 items-center gap-2.5 rounded-lg border p-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       isLastOdd ? "col-span-2" : "",
                       active
-                        ? "border-foreground/50 bg-muted/80 shadow-2xs"
+                        ? "border-foreground/50 bg-muted/80"
                         : "border-border/70 bg-card/60 hover:border-border hover:bg-muted/40",
                     ].join(" ")}
                   >
@@ -245,7 +251,10 @@ export function LayoutCustomizer({ config, onChange }: LayoutCustomizerProps) {
                       </p>
                     </div>
                     {active && (
-                      <Check className="size-3.5 shrink-0 text-foreground" />
+                      <Check
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0 text-foreground"
+                      />
                     )}
                   </button>
                 );
@@ -259,7 +268,7 @@ export function LayoutCustomizer({ config, onChange }: LayoutCustomizerProps) {
               <div className="mb-3 space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-medium text-foreground/90">
-                    {config.preset === "theater" ? "Video Width" : "Video Split"}
+                    {config.preset === "theater" ? "Video width" : "Video split"}
                   </span>
                   <span className="text-muted-foreground">
                     {config.preset === "theater"
@@ -283,7 +292,7 @@ export function LayoutCustomizer({ config, onChange }: LayoutCustomizerProps) {
                           onChange({ ...config, splitRatio: opt.id })
                         }
                         className={[
-                          "rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
+                          "min-h-8 rounded-md px-2 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7",
                           active
                             ? "bg-background text-foreground shadow-xs"
                             : "text-muted-foreground hover:text-foreground",
@@ -301,8 +310,11 @@ export function LayoutCustomizer({ config, onChange }: LayoutCustomizerProps) {
             <div className="mb-3 space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="inline-flex items-center gap-1 font-medium text-foreground/90">
-                  <Type className="size-3 text-muted-foreground" />
-                  Transcript Text Size
+                  <Type
+                    aria-hidden="true"
+                    className="size-3 text-muted-foreground"
+                  />
+                  Transcript text size
                 </span>
                 <span className="font-mono text-muted-foreground uppercase">
                   {config.fontSize}
@@ -317,7 +329,7 @@ export function LayoutCustomizer({ config, onChange }: LayoutCustomizerProps) {
                       type="button"
                       onClick={() => onChange({ ...config, fontSize: opt.id })}
                       className={[
-                        "rounded-md py-1 font-mono text-xs font-medium transition-colors",
+                        "min-h-8 rounded-md py-1 font-mono text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7",
                         active
                           ? "bg-background text-foreground shadow-xs"
                           : "text-muted-foreground hover:text-foreground",
@@ -336,11 +348,14 @@ export function LayoutCustomizer({ config, onChange }: LayoutCustomizerProps) {
             <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-1 py-1 select-none">
               <div className="space-y-0.5">
                 <p className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
-                  <Maximize2 className="size-3 text-muted-foreground" />
-                  Zen Focus (Hide Top Cards)
+                  <Maximize2
+                    aria-hidden="true"
+                    className="size-3 text-muted-foreground"
+                  />
+                  Zen focus (hide top cards)
                 </p>
                 <p className="text-[10px] text-muted-foreground">
-                  Expand video &amp; transcript to fill screen height
+                  Expand video and transcript to fill screen height
                 </p>
               </div>
               <Switch

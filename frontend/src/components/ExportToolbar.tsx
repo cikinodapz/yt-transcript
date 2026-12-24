@@ -134,7 +134,7 @@ export function ExportToolbar({
       options
     );
     if (!text) {
-      toast.error("Nothing to copy — transcript is empty.");
+      toast.error("Nothing to copy: transcript is empty.");
       return;
     }
     const ok = await copyToClipboard(text);
@@ -214,7 +214,7 @@ export function ExportToolbar({
   };
 
   return (
-    <div className="rounded-xl border border-border/80 bg-card shadow-xs">
+    <div className="rounded-xl border border-border/80 bg-card">
       <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 sm:px-4">
         {/* Left: Primary Copy & Export Actions */}
         <div className="flex flex-wrap items-center gap-2">
@@ -222,17 +222,17 @@ export function ExportToolbar({
             type="button"
             size="sm"
             onClick={handleCopyAll}
-            className="gap-1.5 font-medium"
+            className="h-10 gap-1.5 px-3 font-medium sm:h-8 sm:px-2.5"
           >
             {copiedAll ? (
               <>
-                <Check className="size-3.5 text-emerald-400" />
-                <span>Copied!</span>
+                <Check aria-hidden="true" className="size-3.5" />
+                <span>Copied</span>
               </>
             ) : (
               <>
-                <Copy className="size-3.5" />
-                <span>Copy All</span>
+                <Copy aria-hidden="true" className="size-3.5" />
+                <span>Copy all</span>
               </>
             )}
           </Button>
@@ -242,10 +242,10 @@ export function ExportToolbar({
             variant={showRangePanel ? "secondary" : "outline"}
             size="sm"
             onClick={() => setShowRangePanel((prev) => !prev)}
-            className="gap-1.5"
+            className="h-10 gap-1.5 px-3 sm:h-8 sm:px-2.5"
           >
-            <Scissors className="size-3.5" />
-            <span>Copy Range</span>
+            <Scissors aria-hidden="true" className="size-3.5" />
+            <span>Copy range</span>
           </Button>
 
           <Separator orientation="vertical" className="hidden h-5 sm:block" />
@@ -255,11 +255,14 @@ export function ExportToolbar({
             variant="outline"
             size="sm"
             onClick={handleDownloadTxt}
-            className="gap-1.5"
+            className="h-10 gap-1.5 px-3 sm:h-8 sm:px-2.5"
           >
-            <FileText className="size-3.5" />
+            <FileText aria-hidden="true" className="size-3.5" />
             <span>.txt</span>
-            <Download className="size-3 text-muted-foreground" />
+            <Download
+              aria-hidden="true"
+              className="size-3 text-muted-foreground"
+            />
           </Button>
 
           <Button
@@ -267,17 +270,20 @@ export function ExportToolbar({
             variant="outline"
             size="sm"
             onClick={handleDownloadMd}
-            className="gap-1.5"
+            className="h-10 gap-1.5 px-3 sm:h-8 sm:px-2.5"
           >
-            <FileCode2 className="size-3.5" />
+            <FileCode2 aria-hidden="true" className="size-3.5" />
             <span>.md</span>
-            <Download className="size-3 text-muted-foreground" />
+            <Download
+              aria-hidden="true"
+              className="size-3 text-muted-foreground"
+            />
           </Button>
         </div>
 
         {/* Right: Verbatim Format Toggles */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-          <label className="inline-flex cursor-pointer items-center gap-2 select-none">
+          <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 select-none sm:min-h-0">
             <Switch
               size="sm"
               checked={options.includeTimestamps}
@@ -286,11 +292,11 @@ export function ExportToolbar({
               }
             />
             <span className="font-medium text-foreground/90">
-              {options.includeTimestamps ? "Timestamps" : "Clean Text"}
+              {options.includeTimestamps ? "Timestamps" : "Clean text"}
             </span>
           </label>
 
-          <label className="inline-flex cursor-pointer items-center gap-2 select-none">
+          <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 select-none sm:min-h-0">
             <Switch
               size="sm"
               checked={options.includeHeader}
@@ -298,10 +304,10 @@ export function ExportToolbar({
                 onOptionsChange({ ...options, includeHeader: checked })
               }
             />
-            <span className="text-muted-foreground">Opening Header</span>
+            <span className="text-muted-foreground">Opening header</span>
           </label>
 
-          <label className="inline-flex cursor-pointer items-center gap-2 select-none">
+          <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 select-none sm:min-h-0">
             <Switch
               size="sm"
               checked={options.hideNonSpeechTags}
@@ -325,7 +331,7 @@ export function ExportToolbar({
                 onChange={(e) => setRangeStartText(e.target.value)}
                 aria-label="Range start timestamp"
                 placeholder="0:00"
-                className="h-7 w-20 bg-background font-mono text-xs tabular-nums"
+                className="h-9 w-20 bg-background font-mono text-xs tabular-nums sm:h-7"
               />
               <span className="text-muted-foreground">to</span>
               <Input
@@ -333,7 +339,7 @@ export function ExportToolbar({
                 onChange={(e) => setRangeEndText(e.target.value)}
                 aria-label="Range end timestamp"
                 placeholder={lastTimestamp}
-                className="h-7 w-20 bg-background font-mono text-xs tabular-nums"
+                className="h-9 w-20 bg-background font-mono text-xs tabular-nums sm:h-7"
               />
             </div>
 
@@ -343,10 +349,10 @@ export function ExportToolbar({
                 variant="outline"
                 size="xs"
                 onClick={handleApplyLoopToRange}
-                className="gap-1 border-amber-500/40 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
+                className="h-9 gap-1 border-amber-500/40 bg-amber-500/10 px-2.5 text-amber-900 hover:bg-amber-500/20 sm:h-7 sm:px-2 dark:text-amber-300"
               >
-                <Repeat className="size-3" />
-                Use A–B Loop
+                <Repeat aria-hidden="true" className="size-3" />
+                Use A-B loop
               </Button>
             )}
 
@@ -366,10 +372,10 @@ export function ExportToolbar({
               type="button"
               size="xs"
               onClick={handleCopyRange}
-              className="gap-1"
+              className="h-9 gap-1 px-2.5 sm:h-7 sm:px-2"
             >
-              <Copy className="size-3" />
-              Copy Range
+              <Copy aria-hidden="true" className="size-3" />
+              Copy range
             </Button>
             <Button
               type="button"
@@ -377,8 +383,9 @@ export function ExportToolbar({
               size="icon-xs"
               onClick={() => setShowRangePanel(false)}
               aria-label="Close range selector"
+              className="size-9 sm:size-7"
             >
-              <X className="size-3.5" />
+              <X aria-hidden="true" className="size-3.5" />
             </Button>
           </div>
         </div>

@@ -121,7 +121,7 @@ export function TeleprompterViewer({
   if (!activeRow) {
     return (
       <div
-        className={`flex items-center justify-center rounded-xl border border-border/80 bg-card text-sm text-muted-foreground shadow-xs ${heightClass}`}
+        className={`flex items-center justify-center rounded-xl border border-border/80 bg-card text-sm text-muted-foreground ${heightClass}`}
       >
         No transcript lines to display.
       </div>
@@ -159,7 +159,7 @@ export function TeleprompterViewer({
 
   return (
     <div
-      className={`flex flex-col justify-between overflow-hidden rounded-xl border border-border/80 bg-card shadow-xs ${heightClass}`}
+      className={`flex flex-col justify-between overflow-hidden rounded-xl border border-border/80 bg-card ${heightClass}`}
     >
       {/* Top Bar: Line Progress + Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/25 px-4 py-2.5">
@@ -182,17 +182,17 @@ export function TeleprompterViewer({
           </span>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <Button
             type="button"
             variant="outline"
             size="xs"
             disabled={currentPos <= 0}
             onClick={() => jumpRelative(-1)}
-            className="gap-1"
+            className="h-9 gap-1 px-2.5 sm:h-7 sm:px-2"
             title="Previous line (ArrowUp)"
           >
-            <ChevronUp className="size-3.5" />
+            <ChevronUp aria-hidden="true" className="size-3.5" />
             Prev
           </Button>
           <Button
@@ -201,24 +201,24 @@ export function TeleprompterViewer({
             size="xs"
             disabled={currentPos >= displayRows.length - 1}
             onClick={() => jumpRelative(1)}
-            className="gap-1"
+            className="h-9 gap-1 px-2.5 sm:h-7 sm:px-2"
             title="Next line (ArrowDown)"
           >
             Next
-            <ChevronDown className="size-3.5" />
+            <ChevronDown aria-hidden="true" className="size-3.5" />
           </Button>
         </div>
       </div>
 
       {/* Center Karaoke / Teleprompter Stage */}
       <div className="flex flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-5 py-6 text-center sm:px-10">
-        {/* Previous context lines */}
+        {/* Previous context lines (full AA contrast, differentiated by scale) */}
         <div className="flex min-h-[56px] w-full max-w-3xl flex-col items-center justify-end gap-1.5">
           {prev2 && (
             <button
               type="button"
               onClick={() => onSeek(prev2.segment.start, prev2.index)}
-              className={`line-clamp-1 max-w-2xl text-muted-foreground/35 transition-colors hover:text-muted-foreground/75 ${CONTEXT_TEXT_SIZE[fontSize]}`}
+              className="line-clamp-1 max-w-2xl rounded px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
             >
               {prev2.displayText}
             </button>
@@ -227,10 +227,10 @@ export function TeleprompterViewer({
             <button
               type="button"
               onClick={() => onSeek(prev1.segment.start, prev1.index)}
-              className={`line-clamp-2 max-w-2xl text-muted-foreground/65 transition-colors hover:text-foreground ${CONTEXT_TEXT_SIZE[fontSize]}`}
+              className={`line-clamp-2 max-w-2xl rounded px-1.5 py-0.5 text-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${CONTEXT_TEXT_SIZE[fontSize]}`}
             >
               {options.includeTimestamps && (
-                <span className="mr-2 font-mono text-xs opacity-60">
+                <span className="mr-2 font-mono text-xs text-muted-foreground">
                   {prev1.segment.timestamp}
                 </span>
               )}
@@ -240,21 +240,21 @@ export function TeleprompterViewer({
         </div>
 
         {/* Active Spotlight Card */}
-        <div className="w-full max-w-3xl rounded-2xl border border-amber-500/40 bg-amber-500/[0.08] px-5 py-5 shadow-xs transition-all sm:px-7 sm:py-6 dark:bg-amber-500/12">
+        <div className="w-full max-w-3xl rounded-2xl border border-amber-500/45 bg-amber-500/[0.08] px-5 py-5 transition-colors sm:px-7 sm:py-6 dark:bg-amber-500/12">
           {options.includeTimestamps && (
             <div className="mb-2 flex items-center justify-center gap-2">
               <Badge
                 variant="outline"
-                className="border-amber-500/40 bg-background/80 font-mono text-[11px] text-amber-700 tabular-nums dark:text-amber-300"
+                className="border-amber-600/40 bg-background/90 font-mono text-[11px] text-amber-800 tabular-nums dark:text-amber-300"
               >
                 {activeRow.segment.timestamp}
               </Badge>
               {isLoopingThisLine && (
                 <Badge
                   variant="outline"
-                  className="border-amber-500/50 bg-amber-500/20 text-[10px] text-amber-800 dark:text-amber-200"
+                  className="border-amber-600/50 bg-amber-500/20 text-[10px] text-amber-900 dark:text-amber-200"
                 >
-                  <Repeat className="size-2.5" />
+                  <Repeat aria-hidden="true" className="size-2.5" />
                   Looping line
                 </Badge>
               )}
@@ -268,16 +268,16 @@ export function TeleprompterViewer({
           </p>
 
           {/* Inline Shadowing Actions */}
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             <Button
               type="button"
               variant="outline"
               size="xs"
               onClick={() => onSeek(activeRow.segment.start, activeRow.index)}
-              className="gap-1 bg-background/80"
+              className="h-9 gap-1 bg-background/90 px-2.5 sm:h-7 sm:px-2"
             >
-              <RotateCcw className="size-3" />
-              Replay Line
+              <RotateCcw aria-hidden="true" className="size-3" />
+              Replay line
             </Button>
             <Button
               type="button"
@@ -286,20 +286,25 @@ export function TeleprompterViewer({
               onClick={() => onLoopSingleLine(activeRow.index)}
               className={
                 isLoopingThisLine
-                  ? "gap-1 bg-amber-500 text-white hover:bg-amber-600"
-                  : "gap-1 bg-background/80"
+                  ? "h-9 gap-1 bg-amber-700 px-2.5 text-white hover:bg-amber-800 sm:h-7 sm:px-2 dark:bg-amber-400 dark:text-neutral-950 dark:hover:bg-amber-300"
+                  : "h-9 gap-1 bg-background/90 px-2.5 sm:h-7 sm:px-2"
               }
             >
-              <Repeat className="size-3" />
-              {isLoopingThisLine ? "Stop Loop" : "Loop This Line"}
+              <Repeat aria-hidden="true" className="size-3" />
+              {isLoopingThisLine ? "Stop loop" : "Loop this line"}
             </Button>
             <Button
               type="button"
               variant={isLoopA ? "default" : "outline"}
               size="xs"
               onClick={() => onSetLoopA(activeRow.index)}
-              className="bg-background/80 font-mono"
+              className={
+                isLoopA
+                  ? "h-9 min-w-9 bg-amber-700 font-mono text-white hover:bg-amber-800 sm:h-7 sm:min-w-7 dark:bg-amber-400 dark:text-neutral-950 dark:hover:bg-amber-300"
+                  : "h-9 min-w-9 bg-background/90 font-mono sm:h-7 sm:min-w-7"
+              }
               title="Set Loop Start (A)"
+              aria-pressed={isLoopA}
             >
               A
             </Button>
@@ -308,8 +313,13 @@ export function TeleprompterViewer({
               variant={isLoopB ? "default" : "outline"}
               size="xs"
               onClick={() => onSetLoopB(activeRow.index)}
-              className="bg-background/80 font-mono"
+              className={
+                isLoopB
+                  ? "h-9 min-w-9 bg-amber-700 font-mono text-white hover:bg-amber-800 sm:h-7 sm:min-w-7 dark:bg-amber-400 dark:text-neutral-950 dark:hover:bg-amber-300"
+                  : "h-9 min-w-9 bg-background/90 font-mono sm:h-7 sm:min-w-7"
+              }
               title="Set Loop End (B)"
+              aria-pressed={isLoopB}
             >
               B
             </Button>
@@ -318,21 +328,21 @@ export function TeleprompterViewer({
               variant="outline"
               size="xs"
               onClick={handleCopyActive}
-              className="gap-1 bg-background/80"
+              className="h-9 gap-1 bg-background/90 px-2.5 sm:h-7 sm:px-2"
             >
-              <Copy className="size-3" />
+              <Copy aria-hidden="true" className="size-3" />
               Copy
             </Button>
           </div>
         </div>
 
-        {/* Upcoming context lines (for anticipation while shadowing) */}
+        {/* Upcoming context lines (full AA contrast, differentiated by scale) */}
         <div className="flex min-h-[56px] w-full max-w-3xl flex-col items-center justify-start gap-1.5">
           {next1 && (
             <button
               type="button"
               onClick={() => onSeek(next1.segment.start, next1.index)}
-              className={`line-clamp-2 max-w-2xl text-foreground/70 transition-colors hover:text-foreground ${CONTEXT_TEXT_SIZE[fontSize]}`}
+              className={`line-clamp-2 max-w-2xl rounded px-1.5 py-0.5 text-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${CONTEXT_TEXT_SIZE[fontSize]}`}
             >
               {options.includeTimestamps && (
                 <span className="mr-2 font-mono text-xs text-muted-foreground">
@@ -346,7 +356,7 @@ export function TeleprompterViewer({
             <button
               type="button"
               onClick={() => onSeek(next2.segment.start, next2.index)}
-              className={`line-clamp-1 max-w-2xl text-muted-foreground/45 transition-colors hover:text-muted-foreground/80 ${CONTEXT_TEXT_SIZE[fontSize]}`}
+              className="line-clamp-1 max-w-2xl rounded px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
             >
               {next2.displayText}
             </button>
@@ -368,7 +378,7 @@ export function TeleprompterViewer({
               if (row) onSeek(row.segment.start, row.index);
             }}
             aria-label="Jump to transcript line"
-            className="h-1.5 flex-1 cursor-pointer accent-amber-500"
+            className="h-2 flex-1 cursor-pointer accent-amber-600"
           />
           <span className="w-10 text-right font-mono text-[11px] text-muted-foreground tabular-nums">
             {progressPct}%

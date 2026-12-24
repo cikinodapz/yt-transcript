@@ -403,13 +403,13 @@ export const ShadowingPlayer = React.forwardRef<
     <Card
       className={[
         "gap-0 overflow-hidden border border-border/80 bg-card py-0 ring-0",
-        isMini ? "shadow-2xl ring-1 ring-border/70" : "shadow-xs",
+        isMini ? "shadow-xl ring-1 ring-border/70" : "shadow-none",
       ].join(" ")}
     >
       {/* Mini-Float Header Bar (collapse video to audio-only bar without unmounting iframe!) */}
       {isMini && (
         <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/50 px-2.5 py-1.5 text-[11px]">
-          <span className="font-medium text-foreground/90">Mini Player</span>
+          <span className="font-medium text-foreground/90">Mini player</span>
           <div className="flex items-center gap-1.5">
             <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
               {formatDuration(displayTime)} / {formatDuration(durationSeconds)}
@@ -417,17 +417,17 @@ export const ShadowingPlayer = React.forwardRef<
             <button
               type="button"
               onClick={() => setMiniVideoCollapsed((prev) => !prev)}
-              className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="inline-flex min-h-8 items-center gap-0.5 rounded px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-6 sm:px-1.5"
               title={hideVideoFrame ? "Show video" : "Audio-only compact bar"}
             >
               {hideVideoFrame ? (
                 <>
-                  <ChevronUp className="size-3" />
+                  <ChevronUp aria-hidden="true" className="size-3" />
                   Video
                 </>
               ) : (
                 <>
-                  <ChevronDown className="size-3" />
+                  <ChevronDown aria-hidden="true" className="size-3" />
                   Hide
                 </>
               )}
@@ -440,16 +440,24 @@ export const ShadowingPlayer = React.forwardRef<
       <div
         className={[
           "relative w-full bg-black transition-[height] duration-200",
-          hideVideoFrame ? "h-0 overflow-hidden" : "aspect-video",
+          hideVideoFrame
+            ? "h-0 overflow-hidden"
+            : isTheater
+              ? "flex justify-center"
+              : "aspect-video",
         ].join(" ")}
       >
         <div
           ref={containerRef}
-          className="size-full [&>iframe]:size-full"
+          className={
+            isTheater && !hideVideoFrame
+              ? "aspect-video max-h-[40vh] w-full [&>iframe]:size-full"
+              : "size-full [&>iframe]:size-full"
+          }
         />
         {!isReady && !hideVideoFrame && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-neutral-950/70 text-xs text-neutral-300">
-            Loading YouTube player…
+            Loading YouTube player...
           </div>
         )}
       </div>
@@ -466,9 +474,13 @@ export const ShadowingPlayer = React.forwardRef<
               onClick={() => nudge(-3)}
               disabled={!isReady}
               title="Back 3 seconds ([)"
-              className="gap-1 px-2 font-mono text-xs"
+              className={
+                isMini
+                  ? "h-9 gap-1 px-2.5 font-mono text-xs sm:h-7 sm:px-2"
+                  : "h-10 gap-1 px-2.5 font-mono text-xs sm:h-8 sm:px-2"
+              }
             >
-              <RotateCcw className="size-3" />
+              <RotateCcw aria-hidden="true" className="size-3" />
               -3s
             </Button>
 
@@ -478,16 +490,20 @@ export const ShadowingPlayer = React.forwardRef<
               onClick={togglePlay}
               disabled={!isReady}
               title="Play / Pause (Space)"
-              className={isMini ? "min-w-[68px] gap-1" : "min-w-[84px] gap-1.5"}
+              className={
+                isMini
+                  ? "h-9 min-w-[74px] gap-1 sm:h-7 sm:min-w-[68px]"
+                  : "h-10 min-w-[88px] gap-1.5 sm:h-8 sm:min-w-[84px]"
+              }
             >
               {isPlaying ? (
                 <>
-                  <Pause className="size-3.5" />
+                  <Pause aria-hidden="true" className="size-3.5" />
                   <span>Pause</span>
                 </>
               ) : (
                 <>
-                  <Play className="size-3.5" />
+                  <Play aria-hidden="true" className="size-3.5" />
                   <span>Play</span>
                 </>
               )}
@@ -500,10 +516,14 @@ export const ShadowingPlayer = React.forwardRef<
               onClick={() => nudge(3)}
               disabled={!isReady}
               title="Forward 3 seconds (])"
-              className="gap-1 px-2 font-mono text-xs"
+              className={
+                isMini
+                  ? "h-9 gap-1 px-2.5 font-mono text-xs sm:h-7 sm:px-2"
+                  : "h-10 gap-1 px-2.5 font-mono text-xs sm:h-8 sm:px-2"
+              }
             >
               +3s
-              <RotateCw className="size-3" />
+              <RotateCw aria-hidden="true" className="size-3" />
             </Button>
           </div>
 
@@ -518,7 +538,7 @@ export const ShadowingPlayer = React.forwardRef<
                     size="xs"
                     variant={active ? "default" : "outline"}
                     onClick={() => handleSpeedSelect(rate)}
-                    className="min-w-[40px] font-mono text-[11px] tabular-nums"
+                    className="h-9 min-w-[44px] font-mono text-[11px] tabular-nums sm:h-7 sm:min-w-[40px]"
                   >
                     {rate === 1 ? "1.0" : String(rate)}x
                   </Button>
@@ -570,8 +590,8 @@ export const ShadowingPlayer = React.forwardRef<
                     onClick={() => handleSpeedSelect(rate)}
                     className={
                       isMini
-                        ? "h-6 px-1 font-mono text-[10px] tabular-nums"
-                        : "min-w-[44px] font-mono text-[11px] tabular-nums"
+                        ? "h-8 px-1 font-mono text-[10px] tabular-nums sm:h-6"
+                        : "h-9 min-w-[46px] font-mono text-[11px] tabular-nums sm:h-7 sm:min-w-[44px]"
                     }
                   >
                     {rate === 1 ? "1.0" : String(rate)}x
@@ -588,13 +608,16 @@ export const ShadowingPlayer = React.forwardRef<
             {normalizedLoop && normalizedLoop.complete ? (
               <>
                 <div className="flex items-center gap-1.5">
-                  <Repeat className="size-3.5 text-amber-600 dark:text-amber-400" />
-                  <span className="font-medium text-foreground">A–B</span>
+                  <Repeat
+                    aria-hidden="true"
+                    className="size-3.5 text-amber-700 dark:text-amber-400"
+                  />
+                  <span className="font-medium text-foreground">A-B</span>
                   <Badge
                     variant="outline"
-                    className="border-amber-500/40 bg-amber-500/15 font-mono text-[11px] text-amber-800 tabular-nums dark:text-amber-300"
+                    className="border-amber-600/40 bg-amber-500/15 font-mono text-[11px] text-amber-900 tabular-nums dark:text-amber-300"
                   >
-                    {normalizedLoop.startTs} → {normalizedLoop.endTs}
+                    {normalizedLoop.startTs} – {normalizedLoop.endTs}
                   </Badge>
                 </div>
                 <div className="flex items-center gap-1">
@@ -603,10 +626,10 @@ export const ShadowingPlayer = React.forwardRef<
                     variant="ghost"
                     size="xs"
                     onClick={() => seekTo(normalizedLoop.startSec, true)}
-                    className="gap-1 text-xs"
+                    className="h-9 gap-1 px-2 text-xs sm:h-7"
                     title="Jump to A and play"
                   >
-                    <SkipBack className="size-3" />
+                    <SkipBack aria-hidden="true" className="size-3" />
                     {!isMini && "Jump A"}
                   </Button>
                   <Button
@@ -614,10 +637,10 @@ export const ShadowingPlayer = React.forwardRef<
                     variant="ghost"
                     size="xs"
                     onClick={onClearLoop}
-                    className="gap-1 text-xs text-muted-foreground hover:text-destructive"
+                    className="h-9 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive sm:h-7"
                     title="Clear A-B loop"
                   >
-                    <X className="size-3" />
+                    <X aria-hidden="true" className="size-3" />
                     {!isMini && "Clear"}
                   </Button>
                 </div>
@@ -625,11 +648,14 @@ export const ShadowingPlayer = React.forwardRef<
             ) : normalizedLoop ? (
               <>
                 <div className="flex items-center gap-1.5 text-muted-foreground">
-                  <Repeat className="size-3.5 text-amber-600 dark:text-amber-400" />
+                  <Repeat
+                    aria-hidden="true"
+                    className="size-3.5 text-amber-700 dark:text-amber-400"
+                  />
                   <span>
                     {normalizedLoop.startIdx !== null
-                      ? `Loop A at ${normalizedLoop.labelTs} — pick B`
-                      : `Loop B at ${normalizedLoop.labelTs} — pick A`}
+                      ? `Loop A at ${normalizedLoop.labelTs}. Pick B.`
+                      : `Loop B at ${normalizedLoop.labelTs}. Pick A.`}
                   </span>
                 </div>
                 <Button
@@ -637,15 +663,15 @@ export const ShadowingPlayer = React.forwardRef<
                   variant="ghost"
                   size="xs"
                   onClick={onClearLoop}
-                  className="text-xs text-muted-foreground hover:text-destructive"
+                  className="h-9 text-xs text-muted-foreground hover:text-destructive sm:h-7"
                 >
-                  <X className="size-3" />
+                  <X aria-hidden="true" className="size-3" />
                   Clear
                 </Button>
               </>
             ) : (
               <div className="flex items-center gap-1.5 text-muted-foreground">
-                <Repeat className="size-3.5" />
+                <Repeat aria-hidden="true" className="size-3.5" />
                 <span>
                   Click <strong className="font-semibold text-foreground">A</strong>{" "}
                   &amp; <strong className="font-semibold text-foreground">B</strong>{" "}

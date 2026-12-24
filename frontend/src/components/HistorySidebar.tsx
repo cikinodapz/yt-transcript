@@ -2,14 +2,16 @@
 
 import * as React from "react";
 import {
+  AlertCircle,
+  Captions,
   Clock,
   Cpu,
   FileText,
   Gauge,
   History,
+  RefreshCw,
   Search,
   ShieldCheck,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import {
@@ -31,6 +33,8 @@ interface HistorySidebarProps {
   onOpenChange: (open: boolean) => void;
   items: HistoryItem[];
   isLoading: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   activeVideoId: string | null;
   onSelect: (item: HistoryItem) => void;
   onDelete: (videoId: string) => void;
@@ -41,6 +45,8 @@ export function HistorySidebar({
   onOpenChange,
   items,
   isLoading,
+  error = null,
+  onRetry,
   activeVideoId,
   onSelect,
   onDelete,
@@ -66,25 +72,28 @@ export function HistorySidebar({
       >
         <SheetHeader className="border-b border-border/80 px-4 py-4">
           <div className="flex items-center gap-2">
-            <History className="size-4 text-muted-foreground" />
-            <SheetTitle>Cached History</SheetTitle>
+            <History aria-hidden="true" className="size-4 text-muted-foreground" />
+            <SheetTitle>Cached history</SheetTitle>
             <Badge variant="secondary" className="font-mono text-[11px]">
               {items.length}
             </Badge>
           </div>
           <SheetDescription>
-            Click any previously extracted video to open instantly from local
-            cache.
+            Select any previously extracted video to open from local cache.
           </SheetDescription>
 
           {items.length > 3 && (
             <div className="relative pt-2">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 mt-1 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-2.5 mt-1 size-3.5 -translate-y-1/2 text-muted-foreground"
+              />
               <Input
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
-                placeholder="Filter history…"
-                className="h-8 pl-8 text-xs"
+                placeholder="Filter history..."
+                aria-label="Filter cached history"
+                className="h-9 pl-8 text-xs sm:h-8"
               />
             </div>
           )}
@@ -92,9 +101,47 @@ export function HistorySidebar({
 
         <ScrollArea className="flex-1">
           <div className="space-y-2 p-3">
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertCircle
+                    aria-hidden="true"
+                    className="mt-0.5 size-3.5 shrink-0"
+                  />
+                  <span>{error}</span>
+                </div>
+                {onRetry && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={onRetry}
+                    className="h-8 shrink-0 gap-1 border-destructive/30 bg-background text-foreground hover:bg-muted sm:h-6"
+                  >
+                    <RefreshCw aria-hidden="true" className="size-3" />
+                    Retry
+                  </Button>
+                )}
+              </div>
+            )}
+
             {isLoading && items.length === 0 ? (
-              <div className="py-12 text-center text-xs text-muted-foreground">
-                Loading history…
+              <div className="space-y-2" aria-busy="true" aria-label="Loading cached history">
+                {[0, 1, 2].map((n) => (
+                  <div
+                    key={n}
+                    className="flex gap-3 rounded-lg border border-border/60 bg-card p-2.5"
+                  >
+                    <div className="aspect-video w-20 shrink-0 rounded-md bg-muted" />
+                    <div className="flex-1 space-y-2 py-0.5">
+                      <div className="h-3.5 w-4/5 rounded bg-muted" />
+                      <div className="h-3 w-1/2 rounded bg-muted" />
+                    </div>
+                  </div>
+                ))}
               </div>
             ) : filteredItems.length === 0 ? (
               <div className="py-12 text-center text-xs text-muted-foreground">
@@ -110,89 +157,91 @@ export function HistorySidebar({
                 return (
                   <div
                     key={`${item.video_id}-${item.language}-${item.source_type}`}
-                    onClick={() => {
-                      onSelect(item);
-                      onOpenChange(false);
-                    }}
                     className={[
-                      "group relative flex cursor-pointer gap-3 rounded-lg border p-2.5 transition-colors",
+                      "group relative flex items-stretch rounded-lg border transition-colors",
                       isCurrent
-                        ? "border-foreground/30 bg-muted/70"
+                        ? "border-foreground/35 bg-muted/70"
                         : "border-border/70 bg-card hover:border-border hover:bg-muted/45",
                     ].join(" ")}
                   >
-                    {item.thumbnail_url && (
-                      <div className="relative aspect-video w-20 shrink-0 overflow-hidden rounded-md bg-muted">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={item.thumbnail_url}
-                          alt={item.title}
-                          className="size-full object-cover"
-                          loading="lazy"
-                        />
-                        <span className="absolute right-1 bottom-1 rounded bg-black/80 px-1 py-0.5 font-mono text-[9px] text-white tabular-nums">
-                          {formatDuration(item.duration_seconds)}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="min-w-0 flex-1 space-y-1 pr-6">
-                      <p className="line-clamp-2 text-xs leading-snug font-medium text-foreground">
-                        {item.title}
-                      </p>
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        {item.channel}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-muted-foreground">
-                        <Badge
-                          variant="outline"
-                          className={
-                            isManual
-                              ? "h-4 border-emerald-500/30 bg-emerald-500/10 px-1 text-[10px] text-emerald-700 dark:text-emerald-300"
-                              : isWhisper
-                                ? "h-4 border-violet-500/35 bg-violet-500/10 px-1 text-[10px] text-violet-700 dark:text-violet-300"
-                                : "h-4 border-amber-500/30 bg-amber-500/10 px-1 text-[10px] text-amber-700 dark:text-amber-300"
-                          }
-                        >
-                          {isManual ? (
-                            <ShieldCheck className="size-2.5" />
-                          ) : isWhisper ? (
-                            <Cpu className="size-2.5" />
-                          ) : (
-                            <Sparkles className="size-2.5" />
-                          )}
-                          {isManual ? "Manual" : isWhisper ? "AI" : "Auto"}
-                        </Badge>
-                        <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
-                          <FileText className="size-2.5" />
-                          {item.word_count.toLocaleString()}w
-                        </span>
-                        <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
-                          <Gauge className="size-2.5" />
-                          {item.estimated_wpm}
-                        </span>
-                        {item.extracted_at && (
-                          <span className="inline-flex items-center gap-0.5">
-                            <Clock className="size-2.5" />
-                            {formatRelativeTime(item.extracted_at)}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelect(item);
+                        onOpenChange(false);
+                      }}
+                      className="flex min-w-0 flex-1 items-start gap-3 rounded-lg p-2.5 pr-11 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {item.thumbnail_url && (
+                        <div className="relative aspect-video w-20 shrink-0 overflow-hidden rounded-md bg-muted">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={item.thumbnail_url}
+                            alt={item.title}
+                            width={160}
+                            height={90}
+                            className="size-full object-cover"
+                            loading="lazy"
+                          />
+                          <span className="absolute right-1 bottom-1 rounded bg-black/80 px-1 py-0.5 font-mono text-[9px] text-white tabular-nums">
+                            {formatDuration(item.duration_seconds)}
                           </span>
-                        )}
+                        </div>
+                      )}
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="line-clamp-2 text-xs leading-snug font-medium text-foreground">
+                          {item.title}
+                        </p>
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {item.channel}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-muted-foreground">
+                          <Badge
+                            variant="outline"
+                            className={
+                              isManual || isWhisper
+                                ? "h-4 border-foreground/20 bg-muted/60 px-1 text-[10px] text-foreground"
+                                : "h-4 border-amber-500/35 bg-amber-500/10 px-1 text-[10px] text-amber-800 dark:text-amber-300"
+                            }
+                          >
+                            {isManual ? (
+                              <ShieldCheck aria-hidden="true" className="size-2.5" />
+                            ) : isWhisper ? (
+                              <Cpu aria-hidden="true" className="size-2.5" />
+                            ) : (
+                              <Captions aria-hidden="true" className="size-2.5" />
+                            )}
+                            {isManual ? "Manual" : isWhisper ? "Whisper" : "Auto"}
+                          </Badge>
+                          <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+                            <FileText aria-hidden="true" className="size-2.5" />
+                            {item.word_count.toLocaleString()}w
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+                            <Gauge aria-hidden="true" className="size-2.5" />
+                            {item.estimated_wpm}
+                          </span>
+                          {item.extracted_at && (
+                            <span className="inline-flex items-center gap-0.5">
+                              <Clock aria-hidden="true" className="size-2.5" />
+                              {formatRelativeTime(item.extracted_at)}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    </button>
 
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon-xs"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDelete(item.video_id);
-                      }}
+                      onClick={() => onDelete(item.video_id)}
                       aria-label={`Delete ${item.title} from history`}
                       title="Delete from cache"
-                      className="absolute top-2 right-2 text-muted-foreground opacity-70 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
+                      className="absolute top-1.5 right-1.5 size-9 text-muted-foreground hover:bg-destructive/10 hover:text-destructive sm:size-7"
                     >
-                      <Trash2 className="size-3.5" />
+                      <Trash2 aria-hidden="true" className="size-3.5" />
                     </Button>
                   </div>
                 );

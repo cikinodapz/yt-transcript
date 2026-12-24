@@ -34,6 +34,7 @@ interface TranscriptViewerProps {
   loopRange: LoopRange;
   fontSize?: TranscriptFontSize;
   heightClass?: string;
+  scrollAlign?: "top" | "upper";
   onSeek: (startSeconds: number, segmentIndex: number) => void;
   onSetLoopA: (segmentIndex: number) => void;
   onSetLoopB: (segmentIndex: number) => void;
@@ -112,67 +113,67 @@ const TranscriptRow = React.memo(function TranscriptRow({
   return (
     <div
       data-segment-index={index}
-      onClick={() => onSeek(segment.start, index)}
+      data-active={isActive ? "true" : undefined}
       className={[
-        "transcript-row-virtual group relative flex cursor-pointer items-start gap-3 rounded-lg border border-transparent px-3 py-2 transition-colors",
+        "transcript-row-virtual group relative flex items-start gap-2 rounded-lg border border-transparent px-2.5 py-2 transition-colors sm:gap-3 sm:px-3",
         isActive
-          ? "border-amber-500/35 bg-amber-500/10 shadow-[inset_3px_0_0_0_var(--color-amber-500)] dark:bg-amber-500/15"
+          ? "border-amber-500/35 bg-amber-500/10 shadow-[inset_3px_0_0_0_var(--color-amber-600)] dark:bg-amber-500/15"
           : isInLoop
-            ? "bg-sky-500/[0.07] hover:bg-sky-500/[0.12] dark:bg-sky-500/10"
+            ? "bg-amber-500/[0.05] hover:bg-amber-500/[0.1] dark:bg-amber-500/10"
             : "hover:bg-muted/65",
-        isCurrentMatch ? "ring-2 ring-amber-500/70" : "",
+        isCurrentMatch ? "ring-2 ring-amber-600/75" : "",
       ].join(" ")}
     >
-      {/* Timestamp Column */}
+      {/* Native Seek Button covering Timestamp + Verbatim Line */}
       <button
         type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onSeek(segment.start, index);
-        }}
-        className={[
-          "mt-0.5 w-[54px] shrink-0 text-left font-mono text-xs font-medium tabular-nums transition-colors sm:w-[60px]",
-          isActive
-            ? "text-amber-700 dark:text-amber-300"
-            : "text-muted-foreground group-hover:text-foreground",
-        ].join(" ")}
+        onClick={() => onSeek(segment.start, index)}
         title={`Jump to ${segment.timestamp}`}
+        className="flex min-w-0 flex-1 items-start gap-2.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-3"
       >
-        {segment.timestamp}
+        <span
+          className={[
+            "mt-0.5 w-[52px] shrink-0 font-mono text-xs font-medium tabular-nums transition-colors sm:w-[60px]",
+            isActive
+              ? "text-amber-800 dark:text-amber-300"
+              : "text-muted-foreground group-hover:text-foreground",
+          ].join(" ")}
+        >
+          {segment.timestamp}
+        </span>
+
+        <span
+          className={[
+            "min-w-0 flex-1 tracking-[-0.005em] break-words select-text",
+            fontSizeClass,
+            isActive
+              ? "font-medium text-foreground"
+              : "text-foreground/90",
+          ].join(" ")}
+        >
+          {renderHighlightedText(displayText, searchQuery)}
+        </span>
       </button>
 
-      {/* Strict Verbatim Line */}
-      <p
-        className={[
-          "min-w-0 flex-1 tracking-[-0.005em] break-words select-text",
-          fontSizeClass,
-          isActive
-            ? "font-medium text-foreground"
-            : "text-foreground/90",
-        ].join(" ")}
-      >
-        {renderHighlightedText(displayText, searchQuery)}
-      </p>
-
-      {/* Inline Loop A / B + Single-Line Copy Controls */}
+      {/* Inline Loop A / B + Single-Line Copy Controls (always visible on mobile/touch) */}
       <div
         className={[
-          "flex shrink-0 items-center gap-0.5 transition-opacity",
+          "flex shrink-0 items-center gap-1 transition-opacity",
           isLoopStart || isLoopEnd || isActive
             ? "opacity-100"
-            : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+            : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100",
         ].join(" ")}
-        onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={() => onSetLoopA(index)}
           title="Set Loop Start (A)"
           aria-label={`Set loop start A at ${segment.timestamp}`}
+          aria-pressed={isLoopStart}
           className={[
-            "inline-flex h-6 min-w-6 items-center justify-center rounded px-1.5 font-mono text-[11px] font-semibold transition-colors",
+            "inline-flex h-9 min-w-9 items-center justify-center rounded px-1.5 font-mono text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-6 sm:min-w-6",
             isLoopStart
-              ? "bg-amber-500 text-white shadow-xs"
+              ? "bg-amber-700 text-white hover:bg-amber-800 dark:bg-amber-400 dark:text-neutral-950 dark:hover:bg-amber-300"
               : "text-muted-foreground hover:bg-muted hover:text-foreground",
           ].join(" ")}
         >
@@ -183,10 +184,11 @@ const TranscriptRow = React.memo(function TranscriptRow({
           onClick={() => onSetLoopB(index)}
           title="Set Loop End (B)"
           aria-label={`Set loop end B at ${segment.timestamp}`}
+          aria-pressed={isLoopEnd}
           className={[
-            "inline-flex h-6 min-w-6 items-center justify-center rounded px-1.5 font-mono text-[11px] font-semibold transition-colors",
+            "inline-flex h-9 min-w-9 items-center justify-center rounded px-1.5 font-mono text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-6 sm:min-w-6",
             isLoopEnd
-              ? "bg-amber-500 text-white shadow-xs"
+              ? "bg-amber-700 text-white hover:bg-amber-800 dark:bg-amber-400 dark:text-neutral-950 dark:hover:bg-amber-300"
               : "text-muted-foreground hover:bg-muted hover:text-foreground",
           ].join(" ")}
         >
@@ -197,9 +199,9 @@ const TranscriptRow = React.memo(function TranscriptRow({
           onClick={() => onCopyLine(segment.timestamp, displayText)}
           title="Copy this line"
           aria-label={`Copy line at ${segment.timestamp}`}
-          className="inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="inline-flex size-9 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:size-6"
         >
-          <Copy className="size-3" />
+          <Copy aria-hidden="true" className="size-3.5 sm:size-3" />
         </button>
       </div>
     </div>
@@ -212,7 +214,8 @@ export function TranscriptViewer({
   activeSegmentIndex,
   loopRange,
   fontSize = "md",
-  heightClass = "min-h-[460px] lg:h-[calc(100vh-220px)] lg:min-h-[540px]",
+  heightClass = "min-h-[420px] lg:h-[calc(100vh-92px)] lg:min-h-[460px]",
+  scrollAlign = "upper",
   onSeek,
   onSetLoopA,
   onSetLoopB,
@@ -257,30 +260,53 @@ export function TranscriptViewer({
       ? matchingIndices[currentMatchPos % matchingIndices.length]
       : -1;
 
-  const scrollToSegmentIndex = React.useCallback((segIdx: number) => {
-    const container = scrollContainerRef.current;
-    if (!container || segIdx < 0) return;
-    const el = container.querySelector<HTMLElement>(
-      `[data-segment-index="${segIdx}"]`
-    );
-    if (!el) return;
-    const containerRect = container.getBoundingClientRect();
-    const elRect = el.getBoundingClientRect();
-    const targetTop =
-      container.scrollTop +
-      (elRect.top - containerRect.top) -
-      (container.clientHeight - elRect.height) / 2;
-    container.scrollTo({
-      top: Math.max(0, targetTop),
-      behavior: "smooth",
-    });
-  }, []);
+  const scrollToSegmentIndex = React.useCallback(
+    (segIdx: number, behaviorOverride?: ScrollBehavior) => {
+      const container = scrollContainerRef.current;
+      if (!container || segIdx < 0) return;
+      const el = container.querySelector<HTMLElement>(
+        `[data-segment-index="${segIdx}"]`
+      );
+      if (!el) return;
 
-  // Auto-follow active playback segment when enabled
+      const containerRect = container.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+
+      // Keep the active line in the upper reading sweet spot instead of halfway down:
+      // - "top" (Theater): right near the top (~20px) directly beneath the video player
+      // - "upper" (Split / Reader): ~18% from top (40px-96px) so 1-2 prior lines stay visible
+      const topAnchor =
+        scrollAlign === "top"
+          ? 20
+          : Math.min(96, Math.max(40, Math.round(container.clientHeight * 0.18)));
+
+      const targetTop = Math.max(
+        0,
+        container.scrollTop + (elRect.top - containerRect.top) - topAnchor
+      );
+
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const behavior: ScrollBehavior =
+        behaviorOverride ?? (prefersReducedMotion ? "auto" : "smooth");
+
+      container.scrollTo({
+        top: targetTop,
+        behavior,
+      });
+    },
+    [scrollAlign]
+  );
+
+  // Auto-follow active playback segment (also re-aligns immediately on layout/height change)
   React.useEffect(() => {
     if (!autoFollow || activeSegmentIndex < 0) return;
-    scrollToSegmentIndex(activeSegmentIndex);
-  }, [activeSegmentIndex, autoFollow, scrollToSegmentIndex]);
+    const rafId = window.requestAnimationFrame(() => {
+      scrollToSegmentIndex(activeSegmentIndex);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activeSegmentIndex, autoFollow, heightClass, scrollToSegmentIndex]);
 
   // Scroll to active search match when user jumps matches
   const jumpToMatch = (direction: 1 | -1) => {
@@ -318,13 +344,16 @@ export function TranscriptViewer({
 
   return (
     <div
-      className={`flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card shadow-xs ${heightClass}`}
+      className={`flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card ${heightClass}`}
     >
       {/* Viewer Top Bar: Search + Auto-Follow */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 bg-muted/25 px-3.5 py-2.5">
         <div className="relative flex min-w-[200px] flex-1 items-center gap-1.5">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
             <Input
               ref={searchInputRef}
               value={searchQuery}
@@ -341,9 +370,9 @@ export function TranscriptViewer({
                   setCurrentMatchPos(0);
                 }
               }}
-              placeholder="Search in transcript… (/)"
+              placeholder="Search in transcript... (/)"
               aria-label="Search in transcript"
-              className="h-8 bg-background pr-8 pl-8 text-xs"
+              className="h-9 bg-background pr-9 pl-8 text-xs sm:h-8"
             />
             {searchQuery && (
               <button
@@ -353,9 +382,9 @@ export function TranscriptViewer({
                   setCurrentMatchPos(0);
                 }}
                 aria-label="Clear search"
-                className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                className="absolute top-1/2 right-1.5 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:size-6"
               >
-                <X className="size-3.5" />
+                <X aria-hidden="true" className="size-3.5" />
               </button>
             )}
           </div>
@@ -377,8 +406,9 @@ export function TranscriptViewer({
                 disabled={matchingIndices.length === 0}
                 onClick={() => jumpToMatch(-1)}
                 aria-label="Previous match"
+                className="size-9 sm:size-6"
               >
-                <ChevronUp className="size-3.5" />
+                <ChevronUp aria-hidden="true" className="size-3.5" />
               </Button>
               <Button
                 type="button"
@@ -387,22 +417,23 @@ export function TranscriptViewer({
                 disabled={matchingIndices.length === 0}
                 onClick={() => jumpToMatch(1)}
                 aria-label="Next match"
+                className="size-9 sm:size-6"
               >
-                <ChevronDown className="size-3.5" />
+                <ChevronDown aria-hidden="true" className="size-3.5" />
               </Button>
             </div>
           )}
         </div>
 
         <div className="flex items-center gap-3 text-xs">
-          <label className="inline-flex cursor-pointer items-center gap-2 select-none">
+          <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 select-none sm:min-h-0">
             <Switch
               size="sm"
               checked={autoFollow}
               onCheckedChange={setAutoFollow}
             />
             <span className="inline-flex items-center gap-1 text-muted-foreground">
-              <Crosshair className="size-3" />
+              <Crosshair aria-hidden="true" className="size-3" />
               Auto-follow
             </span>
           </label>
@@ -412,7 +443,7 @@ export function TranscriptViewer({
       {/* Scrollable Verbatim Transcript Body */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-y-auto px-2 py-3 sm:px-4"
+        className="min-h-0 flex-1 overflow-y-auto px-2 py-3 sm:px-4"
       >
         {displayRows.length === 0 ? (
           <div className="flex h-full min-h-[240px] items-center justify-center text-sm text-muted-foreground">
@@ -469,22 +500,23 @@ export function TranscriptViewer({
 
                   return (
                     <React.Fragment key={idx}>
-                      <span
+                      <button
+                        type="button"
                         data-segment-index={idx}
                         onClick={() => onSeek(row.segment.start, idx)}
                         title={`Click to seek to ${row.segment.timestamp}`}
                         className={[
-                          "cursor-pointer rounded-xs px-0.5 transition-colors",
+                          "inline rounded-xs px-0.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           isActive
                             ? "bg-amber-400/35 font-medium text-foreground dark:bg-amber-500/35"
                             : isInLoop
-                              ? "bg-sky-500/15"
+                              ? "bg-amber-500/15"
                               : "hover:bg-muted",
-                          isCurrentMatch ? "ring-1 ring-amber-500" : "",
+                          isCurrentMatch ? "ring-1 ring-amber-600" : "",
                         ].join(" ")}
                       >
                         {renderHighlightedText(row.displayText, deferredQuery)}
-                      </span>{" "}
+                      </button>{" "}
                     </React.Fragment>
                   );
                 })}

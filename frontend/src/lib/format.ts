@@ -168,39 +168,34 @@ export function getWpmPace(wpm: number): WpmPaceInfo {
     return {
       label: "Pace N/A",
       shortLabel: "N/A",
-      badgeClass:
-        "bg-muted text-muted-foreground border-border",
+      badgeClass: "bg-muted text-muted-foreground border-border",
     };
   }
   if (wpm < 115) {
     return {
-      label: "Slow · Beginner Friendly",
+      label: "Slow pace",
       shortLabel: "Slow",
-      badgeClass:
-        "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25",
+      badgeClass: "bg-muted/60 text-foreground border-border",
     };
   }
   if (wpm <= 155) {
     return {
-      label: "Normal · Ideal Shadowing",
-      shortLabel: "Ideal Pace",
-      badgeClass:
-        "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25",
+      label: "Conversational pace",
+      shortLabel: "Normal",
+      badgeClass: "bg-muted/60 text-foreground border-border",
     };
   }
   if (wpm <= 185) {
     return {
-      label: "Brisk · Intermediate+",
+      label: "Brisk pace",
       shortLabel: "Brisk",
-      badgeClass:
-        "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25",
+      badgeClass: "bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30",
     };
   }
   return {
-    label: "Fast · Advanced",
+    label: "Fast pace",
     shortLabel: "Fast",
-    badgeClass:
-      "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25",
+    badgeClass: "bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-500/40",
   };
 }
 
