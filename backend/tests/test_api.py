@@ -28,7 +28,14 @@ def test_health_endpoint(tmp_path: Path) -> None:
     assert resp.json() == {"status": "ok"}
 
 
-@pytest.mark.parametrize("origin", ["http://localhost:3000", "http://127.0.0.1:3000"])
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://yt-transcript.ext-ompe.workers.dev",
+    ],
+)
 def test_cors_headers_allowed_origins(tmp_path: Path, origin: str) -> None:
     client = _make_client(tmp_path)
     resp = client.options(
@@ -40,6 +47,22 @@ def test_cors_headers_allowed_origins(tmp_path: Path, origin: str) -> None:
     )
     assert resp.status_code == 200
     assert resp.headers.get("access-control-allow-origin") == origin
+
+
+def test_cors_headers_extra_env_origins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CORS_ALLOW_ORIGINS", "https://custom.example.com/, https://other.dev")
+    client = _make_client(tmp_path)
+    resp = client.options(
+        "/api/transcript",
+        headers={
+            "Origin": "https://custom.example.com",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == "https://custom.example.com"
 
 
 def test_transcript_invalid_url_returns_400(tmp_path: Path) -> None:

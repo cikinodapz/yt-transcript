@@ -30,15 +30,16 @@ Web app untuk mengekstrak transkrip YouTube **100% strict verbatim** (0% perubah
 
 ---
 
-## Ongoing Features / Next Execution 🚧
-Detail lengkap ada di [PLAN.md](./PLAN.md#phase-4--ongoing-features--next-execution-cloudflare-production-backend-).
+## Cloudflare Live Deployment & Remote Tunnel ✅
+Detail lengkap ada di [PLAN.md](./PLAN.md#phase-4--cloudflare-production-backend--remote-tunnel-).
 
-- **Cloudflare Live Deployment (`https://yt-transcript.ext-ompe.workers.dev`) — Next Step:**
-  - Frontend + Cloudflare Worker + KV Cache sudah live, namun YouTube memblokir request ekstraksi langsung dari IP datacenter Cloudflare (`Sign in to confirm you're not a bot`) dan local GPU Whisper AI membutuhkan backend Python+GPU.
-  - **Next Execution:**
-    - [ ] Hubungkan Cloudflare Worker (`worker/index.ts`) ke backend FastAPI lokal melalui **Cloudflare Tunnel (`cloudflared`)** + env `BACKEND_ORIGIN` & opsi `.\start.ps1 -Tunnel` agar link live `workers.dev` bebas blokir bot YouTube dan ikut memakai GPU Whisper AI.
-    - [ ] Tambah opsi **Custom Backend URL** di UI (tersimpan di `localStorage`) + izinkan origin `https://yt-transcript.ext-ompe.workers.dev` di CORS `backend/main.py`.
-    - [ ] *(Opsional)* Selector model Whisper di UI (`small.en` / `medium.en` / `large-v3-turbo`) & integrasi synced lyrics (`LRCLIB`) untuk video musik standar.
+- **Live URL:** `https://yt-transcript.ext-ompe.workers.dev`
+- **Cloudflare Tunnel (`start.ps1 -Tunnel`):**
+  - [x] Cloudflare Worker (`worker/index.ts`) otomatis mem-proxy `/api/*` ke `BACKEND_ORIGIN` (FastAPI lokal via `cloudflared`), lengkap dengan GPU **RTX 3050 Whisper AI**, bebas blokir bot YouTube, dan **background auto-mirror ke KV Cache** agar video yang sudah diekstrak tetap bisa dibuka dari HP/perangkat lain saat PC lokal sedang offline.
+  - [x] CORS di `backend/main.py` mengizinkan `https://yt-transcript.ext-ompe.workers.dev` (+ env opsional `CORS_ALLOW_ORIGINS`), dan `.\start.ps1 -Tunnel` otomatis menyalakan tunnel + update secret `BACKEND_ORIGIN` via Wrangler.
+- **Backlog Opsional:**
+  - [ ] Opsi **Custom Backend URL** di UI (`localStorage`).
+  - [ ] Selector model Whisper di UI (`small.en` / `medium.en` / `large-v3-turbo`) & integrasi synced lyrics (`LRCLIB`) untuk video musik standar.
 
 ---
 
@@ -73,6 +74,14 @@ Dari folder root proyek (`yt-transcript`):
 Untuk menjalankan mode production (setelah `cd frontend; npm run build`):
 ```powershell
 .\start.ps1 -Prod
+```
+Untuk menghubungkan web live Cloudflare (`https://yt-transcript.ext-ompe.workers.dev`) ke backend lokal + GPU Whisper AI via **Cloudflare Tunnel** (bisa diakses dari HP/perangkat lain):
+```powershell
+.\start.ps1 -Tunnel
+```
+Jika hanya ingin menyalakan backend FastAPI + Cloudflare Tunnel tanpa Next.js lokal (hemat RAM saat pakai web live):
+```powershell
+.\start.ps1 -Tunnel -BackendOnly
 ```
 
 Akses aplikasi:

@@ -1,8 +1,15 @@
+interface ExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+  passThroughOnException(): void;
+}
+
 interface Env {
   ASSETS: {
     fetch(request: Request): Promise<Response>;
   };
   TRANSCRIPT_CACHE: KVNamespace;
+  BACKEND_ORIGIN?: string;
+  BACKEND_TOKEN?: string;
 }
 
 interface KVNamespace {
@@ -111,15 +118,117 @@ const ALLOWED_YT_HOSTS = new Set([
 
 const HISTORY_INDEX_KEY = "history:index";
 const CACHE_TTL_SECONDS = 60 * 60 * 24 * 14; // 14 days
+const SAFE_PROXY_HEADERS = [
+  "accept",
+  "accept-language",
+  "content-type",
+  "origin",
+  "user-agent",
+];
 
-function jsonResponse(data: unknown, status = 200): Response {
+function jsonResponse(
+  data: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>
+): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
+      ...(extraHeaders || {}),
     },
   });
+}
+
+function resolveBackendOrigin(env: Env): string | null {
+  const raw = (env.BACKEND_ORIGIN || "").trim();
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, "");
+    return `${parsed.origin}${cleanPath}`;
+  } catch {
+    return null;
+  }
+}
+
+function buildProxyHeaders(request: Request, env: Env): Headers {
+  const headers = new Headers();
+  for (const name of SAFE_PROXY_HEADERS) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  const token = (env.BACKEND_TOKEN || "").trim();
+  if (token) {
+    headers.set("X-Backend-Token", token);
+  }
+  headers.set("X-Forwarded-By", "yt-transcript-worker");
+  return headers;
+}
+
+function withBackendModeHeader(response: Response, mode: string): Response {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "no-store");
+  headers.set("X-Backend-Mode", mode);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+async function proxyToBackend(
+  request: Request,
+  backendOrigin: string,
+  env: Env,
+  options: { timeoutMs: number; bodyText?: string }
+): Promise<{ response: Response | null; offline: boolean }> {
+  const incomingUrl = new URL(request.url);
+  const targetUrl = `${backendOrigin}${incomingUrl.pathname}${incomingUrl.search}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+
+  try {
+    const method = request.method.toUpperCase();
+    const hasBody = method !== "GET" && method !== "HEAD";
+    const resp = await fetch(targetUrl, {
+      method,
+      headers: buildProxyHeaders(request, env),
+      body: hasBody
+        ? options.bodyText !== undefined
+          ? options.bodyText
+          : request.body
+        : undefined,
+      redirect: "manual",
+      signal: controller.signal,
+    });
+
+    const contentType = (resp.headers.get("content-type") || "").toLowerCase();
+    const isJson = contentType.includes("application/json");
+    if (
+      resp.status === 530 ||
+      ((resp.status === 502 || resp.status === 503 || resp.status === 504) && !isJson)
+    ) {
+      return { response: null, offline: true };
+    }
+
+    return { response: resp, offline: false };
+  } catch {
+    return { response: null, offline: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function scheduleBackground(ctx: ExecutionContext | undefined, promise: Promise<unknown>): void {
+  const safePromise = promise.catch(() => undefined);
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(safePromise);
+  }
 }
 
 function isValidVideoId(value: string): boolean {
@@ -784,15 +893,246 @@ async function deleteHistoryVideo(kv: KVNamespace, videoId: string): Promise<boo
 }
 
 const worker = {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
 
     // API Routes
     if (pathname.startsWith("/api/")) {
       try {
+        const backendOrigin = resolveBackendOrigin(env);
+
+        if (backendOrigin) {
+          if (pathname === "/api/health" && request.method === "GET") {
+            const proxied = await proxyToBackend(request, backendOrigin, env, {
+              timeoutMs: 8000,
+            });
+            if (!proxied.offline && proxied.response && proxied.response.ok) {
+              return jsonResponse(
+                { status: "ok", mode: "tunnel", tunnel_online: true },
+                200,
+                { "X-Backend-Mode": "tunnel" }
+              );
+            }
+            return jsonResponse(
+              { status: "ok", mode: "cloudflare-fallback", tunnel_online: false },
+              200,
+              { "X-Backend-Mode": "cloudflare-fallback" }
+            );
+          }
+
+          if (pathname === "/api/whisper/status" && request.method === "GET") {
+            const proxied = await proxyToBackend(request, backendOrigin, env, {
+              timeoutMs: 8000,
+            });
+            if (!proxied.offline && proxied.response) {
+              return withBackendModeHeader(proxied.response, "tunnel");
+            }
+            return jsonResponse(
+              {
+                available: false,
+                device: "unavailable",
+                compute_type: "none",
+                model_name: "tunnel-offline",
+                gpu_name: null,
+              },
+              200,
+              { "X-Backend-Mode": "cloudflare-fallback" }
+            );
+          }
+
+          if (pathname === "/api/whisper/transcribe" && request.method === "POST") {
+            const bodyText = await request.text();
+            const proxied = await proxyToBackend(request, backendOrigin, env, {
+              timeoutMs: 15000,
+              bodyText,
+            });
+            if (!proxied.offline && proxied.response) {
+              return withBackendModeHeader(proxied.response, "tunnel");
+            }
+            return jsonResponse(
+              {
+                detail:
+                  "Local GPU Whisper AI tunnel is currently offline. Run '.\\start.ps1 -Tunnel' on your PC to enable RTX 3050 Whisper AI.",
+              },
+              503,
+              { "X-Backend-Mode": "cloudflare-fallback" }
+            );
+          }
+
+          if (pathname.startsWith("/api/whisper/jobs/") && request.method === "GET") {
+            const proxied = await proxyToBackend(request, backendOrigin, env, {
+              timeoutMs: 15000,
+            });
+            if (!proxied.offline && proxied.response) {
+              if (proxied.response.ok && env.TRANSCRIPT_CACHE) {
+                const clone = proxied.response.clone();
+                scheduleBackground(
+                  ctx,
+                  clone
+                    .json()
+                    .then((job) => {
+                      const typed = job as {
+                        status?: string;
+                        result?: TranscriptResponse | null;
+                      };
+                      if (
+                        typed.status === "completed" &&
+                        typed.result &&
+                        typed.result.video_id &&
+                        Array.isArray(typed.result.segments)
+                      ) {
+                        return saveTranscriptToCache(env.TRANSCRIPT_CACHE, typed.result);
+                      }
+                      return undefined;
+                    })
+                );
+              }
+              return withBackendModeHeader(proxied.response, "tunnel");
+            }
+            return jsonResponse(
+              {
+                detail:
+                  "Lost connection to local Whisper AI tunnel. Make sure '.\\start.ps1 -Tunnel' is still running on your PC.",
+              },
+              503,
+              { "X-Backend-Mode": "cloudflare-fallback" }
+            );
+          }
+
+          if (pathname === "/api/transcript" && request.method === "POST") {
+            const bodyText = await request.text();
+            const proxied = await proxyToBackend(request, backendOrigin, env, {
+              timeoutMs: 45000,
+              bodyText,
+            });
+            if (!proxied.offline && proxied.response) {
+              if (proxied.response.ok && env.TRANSCRIPT_CACHE) {
+                const clone = proxied.response.clone();
+                scheduleBackground(
+                  ctx,
+                  clone.json().then((data) => {
+                    const typed = data as TranscriptResponse;
+                    if (typed && typed.video_id && Array.isArray(typed.segments)) {
+                      return saveTranscriptToCache(env.TRANSCRIPT_CACHE, typed);
+                    }
+                    return undefined;
+                  })
+                );
+              }
+              return withBackendModeHeader(proxied.response, "tunnel");
+            }
+
+            // Tunnel is offline -> serve from KV cache if already mirrored
+            let payload: {
+              url?: string;
+              lang?: string;
+              prefer_manual?: boolean;
+              prefer_source?: SourceType | null;
+              force_refresh?: boolean;
+            } | null = null;
+            try {
+              payload = JSON.parse(bodyText);
+            } catch {
+              payload = null;
+            }
+
+            if (payload && typeof payload.url === "string" && !payload.force_refresh && env.TRANSCRIPT_CACHE) {
+              const videoId = extractVideoId(payload.url);
+              const lang =
+                typeof payload.lang === "string" && payload.lang.trim()
+                  ? payload.lang.trim()
+                  : "en";
+              const preferManual = payload.prefer_manual !== false;
+              const preferSource = payload.prefer_source ?? null;
+              const cached = await getCachedTranscript(
+                env.TRANSCRIPT_CACHE,
+                videoId,
+                lang,
+                preferManual,
+                preferSource
+              );
+              if (cached) {
+                return jsonResponse(cached, 200, {
+                  "X-Backend-Mode": "cloudflare-kv-fallback",
+                });
+              }
+            }
+
+            return jsonResponse(
+              {
+                detail:
+                  "Local backend tunnel is currently offline. Start '.\\start.ps1 -Tunnel' on your PC to extract new videos (cached videos in History still work).",
+              },
+              503,
+              { "X-Backend-Mode": "cloudflare-fallback" }
+            );
+          }
+
+          if (pathname === "/api/history" && request.method === "GET") {
+            const proxied = await proxyToBackend(request, backendOrigin, env, {
+              timeoutMs: 10000,
+            });
+            if (!proxied.offline && proxied.response) {
+              return withBackendModeHeader(proxied.response, "tunnel");
+            }
+            const items = env.TRANSCRIPT_CACHE
+              ? await listHistory(env.TRANSCRIPT_CACHE)
+              : [];
+            return jsonResponse({ items }, 200, {
+              "X-Backend-Mode": "cloudflare-kv-fallback",
+            });
+          }
+
+          if (pathname.startsWith("/api/history/") && request.method === "DELETE") {
+            const videoId = decodeURIComponent(pathname.slice("/api/history/".length));
+            const proxied = await proxyToBackend(request, backendOrigin, env, {
+              timeoutMs: 10000,
+            });
+            if (!proxied.offline && proxied.response) {
+              if (proxied.response.ok && env.TRANSCRIPT_CACHE && isValidVideoId(videoId)) {
+                scheduleBackground(ctx, deleteHistoryVideo(env.TRANSCRIPT_CACHE, videoId));
+              }
+              return withBackendModeHeader(proxied.response, "tunnel");
+            }
+            if (isValidVideoId(videoId) && env.TRANSCRIPT_CACHE) {
+              const deleted = await deleteHistoryVideo(env.TRANSCRIPT_CACHE, videoId);
+              if (deleted) {
+                return jsonResponse({ deleted: true, video_id: videoId }, 200, {
+                  "X-Backend-Mode": "cloudflare-kv-fallback",
+                });
+              }
+            }
+            return jsonResponse(
+              {
+                detail:
+                  "Local backend tunnel is currently offline. Start '.\\start.ps1 -Tunnel' on your PC to manage local history.",
+              },
+              503,
+              { "X-Backend-Mode": "cloudflare-fallback" }
+            );
+          }
+
+          // Generic passthrough for any additional /api/* endpoints when tunnel is configured
+          const genericProxied = await proxyToBackend(request, backendOrigin, env, {
+            timeoutMs: 15000,
+          });
+          if (!genericProxied.offline && genericProxied.response) {
+            return withBackendModeHeader(genericProxied.response, "tunnel");
+          }
+          return jsonResponse(
+            {
+              detail:
+                "Local backend tunnel is currently offline. Start '.\\start.ps1 -Tunnel' on your PC.",
+            },
+            503,
+            { "X-Backend-Mode": "cloudflare-fallback" }
+          );
+        }
+
+        // Direct Cloudflare Worker fallback (when BACKEND_ORIGIN is not configured)
         if (pathname === "/api/health" && request.method === "GET") {
-          return jsonResponse({ status: "ok" });
+          return jsonResponse({ status: "ok", mode: "cloudflare-direct", tunnel_online: false });
         }
 
         if (pathname === "/api/whisper/status" && request.method === "GET") {
@@ -805,11 +1145,14 @@ const worker = {
           });
         }
 
-        if (pathname === "/api/whisper/transcribe" && request.method === "POST") {
+        if (
+          (pathname === "/api/whisper/transcribe" && request.method === "POST") ||
+          (pathname.startsWith("/api/whisper/jobs/") && request.method === "GET")
+        ) {
           return jsonResponse(
             {
               detail:
-                "Local GPU Whisper AI is only available when running locally via start.ps1 (requires local NVIDIA GPU + yt-dlp).",
+                "Local GPU Whisper AI is only available when running locally via '.\\start.ps1' or via Cloudflare Tunnel ('.\\start.ps1 -Tunnel').",
             },
             503
           );

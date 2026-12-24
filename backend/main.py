@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -45,6 +46,23 @@ from services.youtube_parser import (
 )
 
 
+DEFAULT_CORS_ORIGINS = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "https://yt-transcript.ext-ompe.workers.dev",
+]
+
+
+def _get_cors_origins() -> list[str]:
+    origins = list(DEFAULT_CORS_ORIGINS)
+    extra = os.getenv("CORS_ALLOW_ORIGINS", "")
+    for item in extra.split(","):
+        cleaned = item.strip().rstrip("/")
+        if cleaned and cleaned not in origins:
+            origins.append(cleaned)
+    return origins
+
+
 def create_app(cache: TranscriptCache | None = None) -> FastAPI:
     app = FastAPI(
         title="YouTube Transcript Extractor API",
@@ -54,10 +72,7 @@ def create_app(cache: TranscriptCache | None = None) -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-        ],
+        allow_origins=_get_cors_origins(),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

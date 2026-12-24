@@ -114,14 +114,14 @@ flowchart TD
   2. Tombol manual **"AI English"** kapan saja di kartu video.
 - [x] Integrasi lokal **`faster-whisper`** dengan akselerasi **NVIDIA CUDA GPU** (`int8_float16`, teruji di RTX 3050 4GB) + auto-fallback CPU, toggle **Always English (Local AI Fallback)**, background job polling progress `0%–100%`, dan cache lokal `{video_id}__en__whisper_ai.json`.
 
-### Phase 4 — Ongoing Features & Next Execution (Cloudflare Production Backend) 🚧
-Status saat ini: Frontend + Cloudflare Worker + KV Cache sudah live di `https://yt-transcript.ext-ompe.workers.dev`, tetapi request langsung dari IP datacenter Cloudflare ke YouTube terkena proteksi anti-bot YouTube (`Sign in to confirm you're not a bot` / HTTP 429), dan local RTX 3050 Whisper AI tidak bisa berjalan di V8 isolate Cloudflare.
+### Phase 4 — Cloudflare Production Backend & Remote Tunnel 🚧
+Status saat ini: Frontend + Cloudflare Worker + KV Cache sudah live di `https://yt-transcript.ext-ompe.workers.dev` dan sudah terhubung ke backend FastAPI lokal via **Cloudflare Tunnel (`cloudflared` + `BACKEND_ORIGIN`)**, lengkap dengan **auto-mirror ke KV Cache** agar transkrip yang sudah pernah diekstrak tetap bisa dibaca saat PC lokal sedang offline.
 
-**Rencana Eksekusi Berikutnya (Next Execution):**
-- [ ] **Cloudflare Tunnel (`cloudflared`) ke Backend FastAPI Lokal:**
-  - Tambahkan env/secret `BACKEND_ORIGIN` di Cloudflare Worker (`worker/index.ts`) agar `/api/*` di `https://yt-transcript.ext-ompe.workers.dev` bisa langsung mem-proxy ke backend FastAPI lokal (via `cloudflared tunnel`) ketika aktif.
-  - Memungkinkan akses dari HP/perangkat lain lewat URL live `workers.dev` sekaligus tetap menggunakan IP residential (bebas blokir bot YouTube) dan akselerasi GPU **RTX 3050 Whisper AI**.
-  - Update CORS di `backend/main.py` untuk mengizinkan origin `https://yt-transcript.ext-ompe.workers.dev` + opsi script `start.ps1 -Tunnel` agar start backend + tunnel cukup 1 perintah.
+**Progres & Backlog Selanjutnya:**
+- [x] **Cloudflare Tunnel (`cloudflared`) ke Backend FastAPI Lokal:**
+  - Env/secret `BACKEND_ORIGIN` (plus opsional `BACKEND_TOKEN`) di Cloudflare Worker (`worker/index.ts`) mem-proxy seluruh `/api/*` di `https://yt-transcript.ext-ompe.workers.dev` ke backend FastAPI lokal saat tunnel aktif, dengan fallback otomatis ke KV Cache & pesan status rapi saat tunnel offline.
+  - Akses dari HP/perangkat lain lewat URL live `workers.dev` kini memakai IP residential (bebas blokir bot YouTube) dan akselerasi GPU **RTX 3050 Whisper AI**, serta otomatis menyalin hasil transkrip ke Cloudflare KV di background (`ctx.waitUntil`).
+  - CORS di `backend/main.py` sudah mengizinkan `https://yt-transcript.ext-ompe.workers.dev` (plus env `CORS_ALLOW_ORIGINS`), dan `start.ps1 -Tunnel` (serta `-BackendOnly`, `-Port`, `-SkipWorkerSync`) otomatis menjalankan backend + `cloudflared` + sinkronisasi secret `BACKEND_ORIGIN` dalam 1 perintah.
 - [ ] **Custom Backend URL Setting (Opsional di UI):**
   - Pengaturan kecil di UI web live untuk memilih/mengisi custom backend endpoint (jika user self-host backend di VPS/tunnel pribadi) dengan penyimpanan di `localStorage`.
 - [ ] **Cloud Whisper / Alternative Backend (Opsional untuk 24/7 Tanpa PC Nyala):**
@@ -236,5 +236,5 @@ Mengelola daftar transkrip yang sudah pernah disimpan di cache lokal.
 ## 9. Status Proyek Saat Ini
 - **Bentuk Aplikasi:** Web App (**Next.js App Router + TypeScript + Tailwind CSS + shadcn/ui** + **Python FastAPI** + **Cloudflare Workers**).
 - **Kebijakan Akurasi:** **Strict Verbatim (0% Perubahan Kata)** — tidak ada LLM yang menulis ulang teks.
-- **Selesai:** Phase 1 (Core MVP), Phase 2 (Interactive Shadowing Studio + 5 Customizable Layouts & Zen Focus), dan Phase 3 (Local GPU Whisper AI English Fallback).
-- **Ongoing / Next Execution:** Phase 4 — Menghubungkan live Cloudflare deployment (`https://yt-transcript.ext-ompe.workers.dev`) ke backend FastAPI lokal via **Cloudflare Tunnel (`cloudflared` + `BACKEND_ORIGIN`)** agar bebas blokir anti-bot IP datacenter YouTube dan mendukung GPU Whisper AI secara remote.
+- **Selesai:** Phase 1 (Core MVP), Phase 2 (Interactive Shadowing Studio + 5 Customizable Layouts & Zen Focus), Phase 3 (Local GPU Whisper AI English Fallback), dan Phase 4 Poin 1 (**Cloudflare Tunnel `cloudflared` + `BACKEND_ORIGIN` proxy + auto-mirror KV cache + `start.ps1 -Tunnel`**).
+- **Backlog Opsional:** Custom Backend URL setting di UI, backend 24/7 (VPS/Groq Whisper), selector model Whisper di UI, dan `LRCLIB` synced lyrics.
