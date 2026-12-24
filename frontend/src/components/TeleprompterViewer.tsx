@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  Bookmark,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -18,6 +19,7 @@ import type {
   TranscriptSegment,
 } from "@/types/transcript";
 import { copyToClipboard, getDisplaySegments } from "@/lib/format";
+import { makeSavedLineId } from "@/lib/practiceStorage";
 
 interface TeleprompterViewerProps {
   segments: TranscriptSegment[];
@@ -26,10 +28,13 @@ interface TeleprompterViewerProps {
   loopRange: LoopRange;
   fontSize: TranscriptFontSize;
   heightClass: string;
+  videoId?: string;
+  savedLineIds?: ReadonlySet<string>;
   onSeek: (startSeconds: number, segmentIndex: number) => void;
   onSetLoopA: (segmentIndex: number) => void;
   onSetLoopB: (segmentIndex: number) => void;
   onLoopSingleLine: (segmentIndex: number) => void;
+  onToggleSaveLine?: (segment: TranscriptSegment) => void;
 }
 
 const ACTIVE_TEXT_SIZE: Record<TranscriptFontSize, string> = {
@@ -53,10 +58,13 @@ export function TeleprompterViewer({
   loopRange,
   fontSize,
   heightClass,
+  videoId,
+  savedLineIds,
   onSeek,
   onSetLoopA,
   onSetLoopB,
   onLoopSingleLine,
+  onToggleSaveLine,
 }: TeleprompterViewerProps) {
   const displayRows = React.useMemo(
     () => getDisplaySegments(segments, options.hideNonSpeechTags),
@@ -140,6 +148,15 @@ export function TeleprompterViewer({
     loopRange.endIndex === activeRow.index;
   const isLoopA = loopRange.startIndex === activeRow.index;
   const isLoopB = loopRange.endIndex === activeRow.index;
+  const isSaved =
+    Boolean(videoId && savedLineIds) &&
+    savedLineIds!.has(
+      makeSavedLineId(
+        videoId!,
+        activeRow.segment.start,
+        activeRow.segment.text
+      )
+    );
   const progressPct =
     displayRows.length > 1
       ? Math.round((currentPos / (displayRows.length - 1)) * 100)
@@ -323,6 +340,32 @@ export function TeleprompterViewer({
             >
               B
             </Button>
+            {onToggleSaveLine && (
+              <Button
+                type="button"
+                variant={isSaved ? "default" : "outline"}
+                size="xs"
+                onClick={() => onToggleSaveLine(activeRow.segment)}
+                aria-pressed={isSaved}
+                aria-label={
+                  isSaved
+                    ? `Remove saved line at ${activeRow.segment.timestamp}`
+                    : `Save line at ${activeRow.segment.timestamp}`
+                }
+                title={isSaved ? "Remove saved line" : "Save line for practice"}
+                className={
+                  isSaved
+                    ? "h-9 gap-1 bg-amber-700 px-2.5 text-white hover:bg-amber-800 sm:h-7 sm:px-2 dark:bg-amber-400 dark:text-neutral-950 dark:hover:bg-amber-300"
+                    : "h-9 gap-1 bg-background/90 px-2.5 sm:h-7 sm:px-2"
+                }
+              >
+                <Bookmark
+                  aria-hidden="true"
+                  className={`size-3 ${isSaved ? "fill-current" : ""}`}
+                />
+                {isSaved ? "Saved" : "Save"}
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"

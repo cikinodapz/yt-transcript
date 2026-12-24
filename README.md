@@ -28,6 +28,11 @@ Web app untuk mengekstrak transkrip YouTube **100% strict verbatim** (0% perubah
 - **Tanpa API Key (100% Lokal):** Otomatis mengekstrak audio via `yt-dlp` + `ffmpeg` lalu mentranskrip ke English dengan **`faster-whisper`** (CUDA GPU `int8_float16`, fallback otomatis ke CPU) saat video tidak punya subtitle English (misal video musik/Nightcore atau CC mati).
 - **Live Progress & Cache:** Polling progress real-time `0%–100%`, toggle **Always English (Local AI Fallback)**, tombol manual **AI English**, serta cache lokal otomatis (`{video_id}__en__whisper_ai.json`).
 
+### Phase 5 — Guided Shadowing Focus & Practice Workflow
+- **Practice Starter Packs:** 4 kategori latihan siap klik di halaman awal (*Remote & Client Calls*, *Tech Interviews*, *Daily Podcast*, *Casual & Entertainment*) berisi 12 video English terverifikasi dengan durasi, badge sumber (`Manual`/`Auto`), dan WPM nyata.
+- **History Tags & Filtering:** Beri label preset (`Freelance`, `Interview`, `Podcast`, `Entertainment`, `Music`) maupun tag kustom pada video di **Cached history** dan filter riwayat berdasarkan tag (tersimpan di `localStorage`).
+- **Saved Difficult Lines:** Bookmark baris sulit langsung dari `TranscriptViewer` maupun `TeleprompterViewer`, lalu buka drawer **Saved lines** untuk cari, filter per video, copy 1 klik, atau lompat langsung (deep-seek) ke video dan detik tersebut.
+
 ---
 
 ## Cloudflare Live Deployment & Remote Tunnel ✅

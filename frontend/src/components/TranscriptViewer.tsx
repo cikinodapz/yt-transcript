@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  Bookmark,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -26,6 +27,7 @@ import {
   getDisplaySegments,
   type DisplaySegment,
 } from "@/lib/format";
+import { makeSavedLineId } from "@/lib/practiceStorage";
 
 interface TranscriptViewerProps {
   segments: TranscriptSegment[];
@@ -35,9 +37,12 @@ interface TranscriptViewerProps {
   fontSize?: TranscriptFontSize;
   heightClass?: string;
   scrollAlign?: "top" | "upper";
+  videoId?: string;
+  savedLineIds?: ReadonlySet<string>;
   onSeek: (startSeconds: number, segmentIndex: number) => void;
   onSetLoopA: (segmentIndex: number) => void;
   onSetLoopB: (segmentIndex: number) => void;
+  onToggleSaveLine?: (segment: TranscriptSegment) => void;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
@@ -85,12 +90,14 @@ interface TranscriptRowProps {
   isLoopStart: boolean;
   isLoopEnd: boolean;
   isInLoop: boolean;
+  isSaved: boolean;
   isCurrentMatch: boolean;
   searchQuery: string;
   fontSizeClass: string;
   onSeek: (startSeconds: number, segmentIndex: number) => void;
   onSetLoopA: (segmentIndex: number) => void;
   onSetLoopB: (segmentIndex: number) => void;
+  onToggleSaveLine?: (segment: TranscriptSegment) => void;
   onCopyLine: (timestamp: string, text: string) => void;
 }
 
@@ -100,12 +107,14 @@ const TranscriptRow = React.memo(function TranscriptRow({
   isLoopStart,
   isLoopEnd,
   isInLoop,
+  isSaved,
   isCurrentMatch,
   searchQuery,
   fontSizeClass,
   onSeek,
   onSetLoopA,
   onSetLoopB,
+  onToggleSaveLine,
   onCopyLine,
 }: TranscriptRowProps) {
   const { index, segment, displayText } = row;
@@ -155,11 +164,11 @@ const TranscriptRow = React.memo(function TranscriptRow({
         </span>
       </button>
 
-      {/* Inline Loop A / B + Single-Line Copy Controls (always visible on mobile/touch) */}
+      {/* Inline Loop A / B + Save + Single-Line Copy Controls (always visible on mobile/touch) */}
       <div
         className={[
           "flex shrink-0 items-center gap-1 transition-opacity",
-          isLoopStart || isLoopEnd || isActive
+          isLoopStart || isLoopEnd || isActive || isSaved
             ? "opacity-100"
             : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100",
         ].join(" ")}
@@ -194,6 +203,30 @@ const TranscriptRow = React.memo(function TranscriptRow({
         >
           B
         </button>
+        {onToggleSaveLine && (
+          <button
+            type="button"
+            onClick={() => onToggleSaveLine(segment)}
+            title={isSaved ? "Remove saved line" : "Save line for practice"}
+            aria-label={
+              isSaved
+                ? `Remove saved line at ${segment.timestamp}`
+                : `Save line at ${segment.timestamp}`
+            }
+            aria-pressed={isSaved}
+            className={[
+              "inline-flex size-9 items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:size-6",
+              isSaved
+                ? "bg-amber-700 text-white hover:bg-amber-800 dark:bg-amber-400 dark:text-neutral-950 dark:hover:bg-amber-300"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            ].join(" ")}
+          >
+            <Bookmark
+              aria-hidden="true"
+              className={`size-3.5 sm:size-3 ${isSaved ? "fill-current" : ""}`}
+            />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => onCopyLine(segment.timestamp, displayText)}
@@ -216,9 +249,12 @@ export function TranscriptViewer({
   fontSize = "md",
   heightClass = "min-h-[420px] lg:h-[calc(100vh-92px)] lg:min-h-[460px]",
   scrollAlign = "upper",
+  videoId,
+  savedLineIds,
   onSeek,
   onSetLoopA,
   onSetLoopB,
+  onToggleSaveLine,
   searchInputRef,
 }: TranscriptViewerProps) {
   const rowFontClass = ROW_FONT_CLASS[fontSize];
@@ -466,6 +502,15 @@ export function TranscriptViewer({
                     loopBounds !== null &&
                     idx >= loopBounds.min &&
                     idx <= loopBounds.max;
+                  const isSaved =
+                    Boolean(videoId && savedLineIds) &&
+                    savedLineIds!.has(
+                      makeSavedLineId(
+                        videoId!,
+                        row.segment.start,
+                        row.segment.text
+                      )
+                    );
 
                   return (
                     <TranscriptRow
@@ -475,12 +520,14 @@ export function TranscriptViewer({
                       isLoopStart={idx === loopRange.startIndex}
                       isLoopEnd={idx === loopRange.endIndex}
                       isInLoop={isInLoop}
+                      isSaved={isSaved}
                       isCurrentMatch={idx === currentMatchSegmentIndex}
                       searchQuery={deferredQuery}
                       fontSizeClass={rowFontClass}
                       onSeek={onSeek}
                       onSetLoopA={onSetLoopA}
                       onSetLoopB={onSetLoopB}
+                      onToggleSaveLine={onToggleSaveLine}
                       onCopyLine={handleCopyLine}
                     />
                   );

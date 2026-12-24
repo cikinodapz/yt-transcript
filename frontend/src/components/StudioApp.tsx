@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   AlertCircle,
   AudioLines,
+  Bookmark,
   BookOpen,
   Captions,
   Clock,
@@ -40,6 +41,8 @@ import {
 import { TeleprompterViewer } from "@/components/TeleprompterViewer";
 import { TranscriptViewer } from "@/components/TranscriptViewer";
 import { HistorySidebar } from "@/components/HistorySidebar";
+import { TopicPacks } from "@/components/TopicPacks";
+import { SavedLinesDrawer } from "@/components/SavedLinesDrawer";
 import {
   ApiError,
   checkHealth,
@@ -51,16 +54,32 @@ import {
   startWhisperTranscription,
 } from "@/lib/api";
 import {
+  findActiveSegmentIndex,
   formatDuration,
   isEnglishCode,
   resolveTrackSourceType,
   trackKey,
 } from "@/lib/format";
 import {
+  addCustomVideoTag,
+  HISTORY_TAGS_STORAGE_KEY,
+  isLineSaved,
+  loadHistoryTags,
+  loadSavedLines,
+  removeSavedLine,
+  SAVED_LINES_STORAGE_KEY,
+  saveHistoryTags,
+  saveSavedLines,
+  toggleSavedLine,
+  toggleVideoTag,
+} from "@/lib/practiceStorage";
+import {
   DEFAULT_LAYOUT_CONFIG,
   type ExportOptions,
   type HistoryItem,
+  type HistoryTagMap,
   type LoopRange,
+  type SavedLineItem,
   type ShadowingLayoutPreset,
   type SourceType,
   type SplitRatio,
@@ -68,9 +87,38 @@ import {
   type StudioMode,
   type TranscriptFontSize,
   type TranscriptResponse,
+  type TranscriptSegment,
   type WhisperJobResponse,
   type WhisperStatusResponse,
 } from "@/types/transcript";
+
+const EMPTY_HISTORY_TAGS: HistoryTagMap = {};
+const EMPTY_SAVED_LINES: SavedLineItem[] = [];
+
+function findMatchingSegmentIndex(
+  segments: TranscriptSegment[],
+  targetStart: number,
+  targetText?: string
+): number {
+  if (segments.length === 0) return -1;
+
+  let bestNearIdx = -1;
+  let bestNearDiff = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < segments.length; i++) {
+    const diff = Math.abs(segments[i].start - targetStart);
+    if (diff <= 0.35) {
+      if (targetText && segments[i].text === targetText) {
+        return i;
+      }
+      if (diff < bestNearDiff) {
+        bestNearDiff = diff;
+        bestNearIdx = i;
+      }
+    }
+  }
+  if (bestNearIdx >= 0) return bestNearIdx;
+  return findActiveSegmentIndex(segments, targetStart);
+}
 
 const VALID_PRESETS = new Set<ShadowingLayoutPreset>([
   "split-left",
@@ -145,6 +193,78 @@ export function StudioApp() {
   const [historyLoading, setHistoryLoading] = React.useState(false);
   const [historyError, setHistoryError] = React.useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = React.useState(false);
+  const [savedLinesOpen, setSavedLinesOpen] = React.useState(false);
+
+  // SSR-safe localStorage state for history tags & saved difficult lines
+  const [historyTagsOverride, setHistoryTagsOverride] =
+    React.useState<HistoryTagMap | null>(null);
+  const storedHistoryTagsRaw = React.useSyncExternalStore(
+    () => () => {},
+    () => {
+      try {
+        return window.localStorage.getItem(HISTORY_TAGS_STORAGE_KEY);
+      } catch {
+        return null;
+      }
+    },
+    () => null
+  );
+  const historyTags = React.useMemo<HistoryTagMap>(
+    () =>
+      historyTagsOverride ??
+      (storedHistoryTagsRaw ? loadHistoryTags() : EMPTY_HISTORY_TAGS),
+    [historyTagsOverride, storedHistoryTagsRaw]
+  );
+
+  const [savedLinesOverride, setSavedLinesOverride] = React.useState<
+    SavedLineItem[] | null
+  >(null);
+  const storedSavedLinesRaw = React.useSyncExternalStore(
+    () => () => {},
+    () => {
+      try {
+        return window.localStorage.getItem(SAVED_LINES_STORAGE_KEY);
+      } catch {
+        return null;
+      }
+    },
+    () => null
+  );
+  const savedLines = React.useMemo<SavedLineItem[]>(
+    () =>
+      savedLinesOverride ??
+      (storedSavedLinesRaw ? loadSavedLines() : EMPTY_SAVED_LINES),
+    [savedLinesOverride, storedSavedLinesRaw]
+  );
+
+  const savedLineIds = React.useMemo(
+    () => new Set(savedLines.map((item) => item.id)),
+    [savedLines]
+  );
+
+  const updateHistoryTags = React.useCallback(
+    (updater: (current: HistoryTagMap) => HistoryTagMap) => {
+      setHistoryTagsOverride((prev) => {
+        const base = prev ?? loadHistoryTags();
+        const next = updater(base);
+        saveHistoryTags(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const updateSavedLines = React.useCallback(
+    (updater: (current: SavedLineItem[]) => SavedLineItem[]) => {
+      setSavedLinesOverride((prev) => {
+        const base = prev ?? loadSavedLines();
+        const next = updater(base);
+        saveSavedLines(next);
+        return next;
+      });
+    },
+    []
+  );
 
   // Extraction state
   const [urlInput, setUrlInput] = React.useState("");
@@ -198,8 +318,14 @@ export function StudioApp() {
   });
 
   const playerRef = React.useRef<ShadowingPlayerHandle>(null);
+  const playerWrapRef = React.useRef<HTMLDivElement>(null);
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const abortRef = React.useRef<AbortController | null>(null);
+  const pendingSeekRef = React.useRef<{
+    videoId: string;
+    start: number;
+    text?: string;
+  } | null>(null);
 
   const handleToggleAlwaysEnglish = React.useCallback((checked: boolean) => {
     setAlwaysEnglishOverride(checked);
@@ -492,7 +618,18 @@ export function StudioApp() {
 
   const handleUrlSubmit = React.useCallback(
     (submittedUrl: string) => {
+      pendingSeekRef.current = null;
       runExtraction(submittedUrl, { prefer_manual: true });
+    },
+    [runExtraction]
+  );
+
+  const handleSelectStarterVideo = React.useCallback(
+    (videoId: string) => {
+      pendingSeekRef.current = null;
+      const targetUrl = `https://www.youtube.com/watch?v=${videoId}`;
+      setUrlInput(targetUrl);
+      runExtraction(targetUrl, { lang: "en", prefer_manual: true });
     },
     [runExtraction]
   );
@@ -557,6 +694,7 @@ export function StudioApp() {
 
   const handleSelectHistory = React.useCallback(
     (item: HistoryItem) => {
+      pendingSeekRef.current = null;
       const targetUrl = `https://www.youtube.com/watch?v=${item.video_id}`;
       setUrlInput(targetUrl);
       runExtraction(targetUrl, {
@@ -568,6 +706,165 @@ export function StudioApp() {
     },
     [runExtraction]
   );
+
+  const handleToggleHistoryTag = React.useCallback(
+    (videoId: string, tag: string) => {
+      updateHistoryTags((current) => toggleVideoTag(current, videoId, tag));
+    },
+    [updateHistoryTags]
+  );
+
+  const handleAddCustomHistoryTag = React.useCallback(
+    (videoId: string, rawTag: string) => {
+      updateHistoryTags((current) => addCustomVideoTag(current, videoId, rawTag));
+    },
+    [updateHistoryTags]
+  );
+
+  const handleToggleSaveLine = React.useCallback(
+    (segment: TranscriptSegment) => {
+      if (!transcript) return;
+      const alreadySaved = isLineSaved(
+        savedLines,
+        transcript.video_id,
+        segment.start,
+        segment.text
+      );
+      updateSavedLines((current) =>
+        toggleSavedLine(current, {
+          video_id: transcript.video_id,
+          video_title: transcript.title,
+          channel: transcript.channel,
+          timestamp: segment.timestamp,
+          start: segment.start,
+          text: segment.text,
+        })
+      );
+      if (alreadySaved) {
+        toast.info(`Removed saved line at ${segment.timestamp}`);
+      } else {
+        toast.success(`Saved line at ${segment.timestamp}`);
+      }
+    },
+    [transcript, savedLines, updateSavedLines]
+  );
+
+  const handleRemoveSavedLine = React.useCallback(
+    (id: string) => {
+      updateSavedLines((current) => removeSavedLine(current, id));
+      toast.info("Removed saved line");
+    },
+    [updateSavedLines]
+  );
+
+  const handleClearAllSavedLines = React.useCallback(() => {
+    updateSavedLines(() => []);
+    toast.info("Cleared all saved lines");
+  }, [updateSavedLines]);
+
+  const handleJumpToSavedLine = React.useCallback(
+    (item: SavedLineItem) => {
+      setSavedLinesOpen(false);
+
+      if (transcript && item.video_id === transcript.video_id) {
+        const idx = findMatchingSegmentIndex(
+          transcript.segments,
+          item.start,
+          item.text
+        );
+        setActiveSegmentIndex(idx);
+
+        if (mode === "studio") {
+          pendingSeekRef.current = null;
+          playerRef.current?.seekTo(item.start, true);
+        } else {
+          pendingSeekRef.current = {
+            videoId: item.video_id,
+            start: item.start,
+            text: item.text,
+          };
+          setMode("studio");
+        }
+        return;
+      }
+
+      pendingSeekRef.current = {
+        videoId: item.video_id,
+        start: item.start,
+        text: item.text,
+      };
+      setMode("studio");
+      const targetUrl = `https://www.youtube.com/watch?v=${item.video_id}`;
+      setUrlInput(targetUrl);
+      runExtraction(targetUrl, { prefer_manual: true });
+    },
+    [transcript, mode, runExtraction]
+  );
+
+  // Fulfill pending deep-seek once target transcript is loaded and studio player is ready
+  React.useEffect(() => {
+    const pending = pendingSeekRef.current;
+    if (!pending || !transcript || mode !== "studio") return;
+    if (transcript.video_id !== pending.videoId) return;
+
+    const targetStart = pending.start;
+    const idx = findMatchingSegmentIndex(
+      transcript.segments,
+      targetStart,
+      pending.text
+    );
+    pendingSeekRef.current = null;
+    setActiveSegmentIndex(idx);
+
+    let cancelled = false;
+    let settleTimer: number | null = null;
+    let pollTimer: number | null = null;
+    let attempts = 0;
+
+    const scheduleSeek = (delayMs: number) => {
+      settleTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        playerRef.current?.seekTo(targetStart, true);
+        setActiveSegmentIndex(idx);
+      }, delayMs);
+    };
+
+    const isPlayerReady = () => {
+      const playBtn = playerWrapRef.current?.querySelector<HTMLButtonElement>(
+        'button[title="Play / Pause (Space)"]'
+      );
+      return Boolean(playBtn && !playBtn.disabled);
+    };
+
+    if (isPlayerReady()) {
+      // Player iframe already mounted (e.g. switched from another video); let cueVideoById settle
+      scheduleSeek(300);
+    } else {
+      pollTimer = window.setInterval(() => {
+        if (cancelled) return;
+        attempts += 1;
+        if (isPlayerReady()) {
+          if (pollTimer !== null) {
+            window.clearInterval(pollTimer);
+            pollTimer = null;
+          }
+          scheduleSeek(150);
+        } else if (attempts >= 40) {
+          if (pollTimer !== null) {
+            window.clearInterval(pollTimer);
+            pollTimer = null;
+          }
+          playerRef.current?.seekTo(targetStart, true);
+        }
+      }, 125);
+    }
+
+    return () => {
+      cancelled = true;
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+    };
+  }, [transcript, mode]);
 
   const handleDeleteHistory = React.useCallback(async (videoId: string) => {
     try {
@@ -989,10 +1286,44 @@ export function StudioApp() {
               type="button"
               variant="outline"
               size="sm"
+              onClick={() => setSavedLinesOpen(true)}
+              aria-label={
+                savedLines.length > 0
+                  ? `Open saved lines (${savedLines.length})`
+                  : "Open saved lines"
+              }
+              className="h-10 gap-1.5 px-3 sm:h-8 sm:px-2.5"
+            >
+              <Bookmark
+                aria-hidden="true"
+                className={
+                  savedLines.length > 0
+                    ? "size-3.5 text-amber-700 dark:text-amber-400"
+                    : "size-3.5"
+                }
+              />
+              <span className="hidden md:inline">Saved lines</span>
+              <span className="hidden sm:inline md:hidden">Saved</span>
+              {savedLines.length > 0 && (
+                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  ({savedLines.length})
+                </span>
+              )}
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
               onClick={() => {
                 setHistoryOpen(true);
                 loadHistory();
               }}
+              aria-label={
+                historyItems.length > 0
+                  ? `Open cached history (${historyItems.length})`
+                  : "Open cached history"
+              }
               className="h-10 gap-1.5 px-3 sm:h-8 sm:px-2.5"
             >
               <History aria-hidden="true" className="size-3.5" />
@@ -1188,6 +1519,11 @@ export function StudioApp() {
                 </div>
               </div>
             )}
+
+            <TopicPacks
+              onSelectVideo={handleSelectStarterVideo}
+              isLoading={isLoading}
+            />
           </div>
         ) : (
           /* Active Transcript & Shadowing Studio View */
@@ -1331,8 +1667,11 @@ export function StudioApp() {
 
             {mode === "studio" ? (
               <div className={studioLayoutClasses.container}>
-                {/* Child 1 (stable index 0): YouTube Shadowing Player — NEVER unmounts on layout change! */}
-                <div className={studioLayoutClasses.playerWrap}>
+                {/* Child 1 (stable index 0): YouTube Shadowing Player - NEVER unmounts on layout change! */}
+                <div
+                  ref={playerWrapRef}
+                  className={studioLayoutClasses.playerWrap}
+                >
                   <ShadowingPlayer
                     ref={playerRef}
                     videoId={transcript.video_id}
@@ -1378,10 +1717,13 @@ export function StudioApp() {
                       loopRange={loopRange}
                       fontSize={layoutConfig.fontSize}
                       heightClass={studioLayoutClasses.viewerHeight}
+                      videoId={transcript.video_id}
+                      savedLineIds={savedLineIds}
                       onSeek={handleSeek}
                       onSetLoopA={handleSetLoopA}
                       onSetLoopB={handleSetLoopB}
                       onLoopSingleLine={handleLoopSingleLine}
+                      onToggleSaveLine={handleToggleSaveLine}
                     />
                   ) : (
                     <TranscriptViewer
@@ -1392,9 +1734,12 @@ export function StudioApp() {
                       fontSize={layoutConfig.fontSize}
                       heightClass={studioLayoutClasses.viewerHeight}
                       scrollAlign={studioLayoutClasses.scrollAlign}
+                      videoId={transcript.video_id}
+                      savedLineIds={savedLineIds}
                       onSeek={handleSeek}
                       onSetLoopA={handleSetLoopA}
                       onSetLoopB={handleSetLoopB}
+                      onToggleSaveLine={handleToggleSaveLine}
                       searchInputRef={searchInputRef}
                     />
                   )}
@@ -1409,9 +1754,12 @@ export function StudioApp() {
                   activeSegmentIndex={activeSegmentIndex}
                   loopRange={loopRange}
                   fontSize={layoutConfig.fontSize}
+                  videoId={transcript.video_id}
+                  savedLineIds={savedLineIds}
                   onSeek={handleSeek}
                   onSetLoopA={handleSetLoopA}
                   onSetLoopB={handleSetLoopB}
+                  onToggleSaveLine={handleToggleSaveLine}
                   searchInputRef={searchInputRef}
                 />
               </div>
@@ -1430,6 +1778,19 @@ export function StudioApp() {
         activeVideoId={transcript?.video_id ?? null}
         onSelect={handleSelectHistory}
         onDelete={handleDeleteHistory}
+        historyTags={historyTags}
+        onToggleTag={handleToggleHistoryTag}
+        onAddCustomTag={handleAddCustomHistoryTag}
+      />
+
+      <SavedLinesDrawer
+        open={savedLinesOpen}
+        onOpenChange={setSavedLinesOpen}
+        items={savedLines}
+        activeVideoId={transcript?.video_id ?? null}
+        onJumpToLine={handleJumpToSavedLine}
+        onRemoveLine={handleRemoveSavedLine}
+        onClearAll={handleClearAllSavedLines}
       />
     </div>
   );

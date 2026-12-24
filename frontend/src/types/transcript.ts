@@ -143,3 +143,40 @@ export const DEFAULT_LAYOUT_CONFIG: StudioLayoutConfig = {
   fontSize: "md",
   zenTop: false,
 };
+
+export type TopicPackId =
+  | "remote-client"
+  | "tech-interviews"
+  | "daily-podcast"
+  | "casual-entertainment";
+
+export interface StarterVideo {
+  video_id: string;
+  title: string;
+  channel: string;
+  duration_seconds: number;
+  estimated_wpm: number;
+  source_type: SourceType;
+  thumbnail_url: string;
+  focus_note: string;
+}
+
+export interface TopicPack {
+  id: TopicPackId;
+  label: string;
+  description: string;
+  videos: StarterVideo[];
+}
+
+export interface SavedLineItem {
+  id: string;
+  video_id: string;
+  video_title: string;
+  channel: string;
+  timestamp: string;
+  start: number;
+  text: string;
+  saved_at: string;
+}
+
+export type HistoryTagMap = Record<string, string[]>;

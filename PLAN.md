@@ -122,6 +122,8 @@ Status saat ini: Frontend + Cloudflare Worker + KV Cache sudah live di `https://
   - Env/secret `BACKEND_ORIGIN` (plus opsional `BACKEND_TOKEN`) di Cloudflare Worker (`worker/index.ts`) mem-proxy seluruh `/api/*` di `https://yt-transcript.ext-ompe.workers.dev` ke backend FastAPI lokal saat tunnel aktif, dengan fallback otomatis ke KV Cache & pesan status rapi saat tunnel offline.
   - Akses dari HP/perangkat lain lewat URL live `workers.dev` kini memakai IP residential (bebas blokir bot YouTube) dan akselerasi GPU **RTX 3050 Whisper AI**, serta otomatis menyalin hasil transkrip ke Cloudflare KV di background (`ctx.waitUntil`).
   - CORS di `backend/main.py` sudah mengizinkan `https://yt-transcript.ext-ompe.workers.dev` (plus env `CORS_ALLOW_ORIGINS`), dan `start.ps1 -Tunnel` (serta `-BackendOnly`, `-Port`, `-SkipWorkerSync`) otomatis menjalankan backend + `cloudflared` + sinkronisasi secret `BACKEND_ORIGIN` dalam 1 perintah.
+- [x] **Windows Auto-Start (`autostart.ps1`):**
+  - Scheduled Task `VerbatimYTTranscriptTunnel` otomatis menyalakan backend + `cloudflared` + sync `BACKEND_ORIGIN` 10 detik setelah login Windows (silent tanpa flash terminal, aman saat baterai, tunggu Wi-Fi otomatis, auto-restart setelah sleep).
 - [ ] **Custom Backend URL Setting (Opsional di UI):**
   - Pengaturan kecil di UI web live untuk memilih/mengisi custom backend endpoint (jika user self-host backend di VPS/tunnel pribadi) dengan penyimpanan di `localStorage`.
 - [ ] **Cloud Whisper / Alternative Backend (Opsional untuk 24/7 Tanpa PC Nyala):**
@@ -129,6 +131,25 @@ Status saat ini: Frontend + Cloudflare Worker + KV Cache sudah live di `https://
 - [ ] **Enhancement Shadowing & Musik (Backlog):**
   - Pilihan model Whisper langsung dari UI (`small.en` cepat vs `medium.en` / `large-v3-turbo` lebih akurat).
   - Opsional lookup synced lyrics (`LRCLIB`) khusus lagu non-Nightcore.
+
+### Phase 5 — Guided Shadowing Focus & Practice Workflow ✅
+Tujuan: memberi arah latihan yang jelas agar aplikasi tidak sekadar kotak paste URL kosong, tetap **100% Strict Verbatim** tanpa mengubah kata pembicara.
+
+**Rekomendasi Fokus Latihan (70/30 Split):**
+- **70% Track Kerja / Freelance & Remote Tech:** client calls, briefing scope, product walkthrough, tech interview, dan podcast developer (kosakata langsung terpakai untuk meeting & negosiasi).
+- **30% Track Casual / Entertainment:** podcast obrolan santai, vlog, wawancara natural, dan review (melatih *connected speech*, intonasi, ritme, dan filler natural agar konsisten latihan).
+
+**Fitur Terimplementasi:**
+- [x] **Curated Topic Packs / Starter Picks (di halaman awal):**
+  - 4 paket topik siap klik (*Remote & Client Calls*, *Tech Interviews*, *Daily Podcast*, dan *Casual & Entertainment*) berisi 12 video English terverifikasi live via API lokal.
+  - Setiap video starter menampilkan thumbnail, durasi nyata, source badge (`Manual`/`Auto`), kecepatan bicara nyata (WPM), dan catatan fokus latihan agar user bisa langsung mulai shadowing tanpa bingung mencari link dulu.
+- [x] **Tag / Kategori di History (`Practice Lists`):**
+  - User dapat memberi label kategori preset (`Freelance`, `Interview`, `Podcast`, `Entertainment`, `Music`) maupun tag kustom (maks. 24 karakter, case-insensitive dedupe) pada video di History serta memfilter riwayat per kategori (tersimpan lokal di `localStorage` secara SSR-safe).
+- [x] **Saved Difficult Lines (Bookmark Kalimat Susah):**
+  - Tombol bookmark pada setiap baris di `TranscriptViewer` dan spotlight card di `TeleprompterViewer`, tersimpan lokal di `localStorage` lengkap dengan `video_id` + timestamp + teks verbatim asli 100%.
+  - Drawer **Saved lines** dengan pencarian, filter per video, 1-click Copy/Remove, dan deep-seek instan (lompat langsung ke video & detik tersebut, termasuk lintas video).
+- [ ] **Practice Focus Filter / Positioning (Opsional jika dipublikasikan):**
+  - Menentukan apakah Verbatim tetap personal multi-track atau difokuskan ke niche spesifik (misal *English Shadowing untuk Developer & Freelancer*).
 
 ---
 
@@ -236,5 +257,5 @@ Mengelola daftar transkrip yang sudah pernah disimpan di cache lokal.
 ## 9. Status Proyek Saat Ini
 - **Bentuk Aplikasi:** Web App (**Next.js App Router + TypeScript + Tailwind CSS + shadcn/ui** + **Python FastAPI** + **Cloudflare Workers**).
 - **Kebijakan Akurasi:** **Strict Verbatim (0% Perubahan Kata)** — tidak ada LLM yang menulis ulang teks.
-- **Selesai:** Phase 1 (Core MVP), Phase 2 (Interactive Shadowing Studio + 5 Customizable Layouts & Zen Focus), Phase 3 (Local GPU Whisper AI English Fallback), dan Phase 4 Poin 1 (**Cloudflare Tunnel `cloudflared` + `BACKEND_ORIGIN` proxy + auto-mirror KV cache + `start.ps1 -Tunnel`**).
-- **Backlog Opsional:** Custom Backend URL setting di UI, backend 24/7 (VPS/Groq Whisper), selector model Whisper di UI, dan `LRCLIB` synced lyrics.
+- **Selesai:** Phase 1 (Core MVP), Phase 2 (Interactive Shadowing Studio + 5 Customizable Layouts & Zen Focus), Phase 3 (Local GPU Whisper AI English Fallback), Phase 4 Poin 1 (**Cloudflare Tunnel `cloudflared` + `BACKEND_ORIGIN` proxy + auto-mirror KV cache + `start.ps1 -Tunnel` + `autostart.ps1`**), Phase 5 (**Guided Shadowing Focus**: Curated Topic Packs dengan 12 video starter terverifikasi, Tag/Kategori History, dan Saved Difficult Lines drawer dengan deep-seek), serta audit & pembersihan UI (`antislop`, WCAG AA contrast, keyboard/mobile, Theater/Split auto-scroll, History scroll).
+- **Planned / Backlog:** Custom Backend URL setting di UI, backend 24/7 (VPS/Groq Whisper), selector model Whisper di UI, `LRCLIB` synced lyrics, dan positioning opsional jika dipublikasikan.
